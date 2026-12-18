@@ -1,0 +1,16 @@
+PASS S2 uuidv7: generated 01a286f4-3295-75e7-961d-de4003004abf
+PASS S1 decimal round-trip: read back ["1234567890.1234", "0.0001", "-999999999999999.9999", "0.1000"]
+PASS S1 decimal serializes as JSON string: serde_json -> "1234567890.1234"
+PASS S1 exact SUM in database: sum = -999998765432109.7764
+PASS S3 concurrent scoped tenants never mix: alpha rows 200 (all A-*: true), beta rows 50 (all B-*: true)
+PASS S3 no scope -> fails closed: default connection outside a tenant scope errors
+PASS S4 awaited work inherits tenant scope: inside scope: tenant_beta
+PASS S4 spawned task falls back to app default (fail-closed name): tokio::spawn sees: no_tenant_selected -> background work must carry tenant id and re-enter using_connection
+PASS S4 explicit re-entry in spawned task: re-entered: tenant_beta
+PASS S7 transaction rollback: rows before 4, after 4
+PASS S7 posted row amount update blocked: Some("posted document is immutable (Connection: tenant_alpha, Driver: PostgreSQL, SQL: update spike_invoices set amount = 1 where number = 'A-0')")
+PASS S7 non-financial column still editable: note update allowed
+PASS S7 app role insert allowed: None
+PASS S7 app role update/delete denied: permission denied as expected
+
+0 failure(s)

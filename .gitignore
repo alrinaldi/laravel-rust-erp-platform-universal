@@ -33,3 +33,6 @@ skills-lock.json.lock*
 # Local-only: agent skills (blueprint docs, CLAUDE.md and AGENTS.md ARE tracked)
 .claude/
 skills-lock.json
+
+# Rust build output
+spikes/**/target/

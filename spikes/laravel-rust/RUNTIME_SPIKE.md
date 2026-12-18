@@ -30,5 +30,9 @@ Keep the spike app **outside** this repository (or in `spikes/laravel-rust/app/`
 | S9 | React UI | One Inertia + React page with a form, validation errors from the server, and a decimal field. |
 | S10 | Build & ops | Record cold/incremental build times, binary size, memory at idle, and `cargo deny` result. |
 
+## Progress
+- Round 1 (database layer) done on 2026-12-18: S1, S2 (app-side), S3, S4 (task scope), S7 pass — see `RUNTIME_RESULTS.md`.
+- Round 2 remaining: S4 (framework jobs/workflows), S5, S6, S8, S9, S10.
+
 ## Output
 Fill `RUNTIME_RESULTS.md` (scenario → pass/fail → evidence/notes). **Go** if S1–S8 pass (S9–S10 inform M1 planning). **No-go** on S1, S3, S4 or S7 failure: return to the owner with options (wait for framework fix, contribute upstream, or revert to ADR-001).
