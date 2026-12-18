@@ -1,3 +1,1 @@
-mod user;
-
-pub use user::{User, UserFactory};
+pub use erp_identity::contracts::{User, UserFactory};

@@ -14,6 +14,7 @@ pub fn configure() -> ApplicationBuilder {
         // Module providers, in dependency order (docs/CONTEXT_MAP.md). Each calls `discover`.
         .with_providers(|providers| {
             providers.add(erp_tenancy::TenancyServiceProvider);
+            providers.add(erp_identity::IdentityServiceProvider);
         })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))

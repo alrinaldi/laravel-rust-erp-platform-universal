@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "erp-identity"
+version = "0.1.0"
+description = "Identity bounded context (docs/CONTEXT_MAP.md, database: landlord)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+erp-tenancy.workspace = true
+hex = "0.4"
+laravel-rust.workspace = true
+serde.workspace = true
+sha2 = "0.11"
+url = "2"
+uuid.workspace = true

@@ -103,6 +103,21 @@ pub(crate) fn normalize_host(host: &str) -> String {
     without_port.to_ascii_lowercase()
 }
 
+/// Resolve a membership list without exposing the registry schema to Identity.
+pub async fn find_by_ids(ids: &[uuid::Uuid]) -> Result<Vec<TenantRecord>, TenancyError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let landlord = db::connection(LANDLORD_CONNECTION)?;
+    let rows = db::query!(
+        landlord,
+        "SELECT id, slug, name, status, database_name FROM tenancy_tenants WHERE id IN ({...ids}) ORDER BY slug"
+    )
+    .select()
+    .await?;
+    rows.iter().map(TenantRecord::from_row).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::normalize_host;

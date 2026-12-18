@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 erp-kernel = { path = "crates/erp-kernel" }
 erp-tenancy = { path = "modules/tenancy" }
+erp-identity = { path = "modules/identity" }
 # Laravel Rust is pre-1.0: exact pins, upgraded deliberately (ADR-015).
 laravel-rust = { version = "=0.4.0", features = ["database-postgres", "redis", "sqs"] }
 # Internal crate; lib name `laravel` clashes with the umbrella crate, hence the rename (spike F2).
@@ -59,6 +60,7 @@ workspace = true
 [dependencies]
 erp-kernel.workspace = true
 erp-tenancy.workspace = true
+erp-identity.workspace = true
 laravel-rust.workspace = true
 mimalloc = "0.1"
 serde.workspace = true

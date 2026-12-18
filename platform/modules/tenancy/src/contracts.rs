@@ -4,7 +4,7 @@ use erp_kernel::ErrorCode;
 
 pub use crate::migrations::{set_tenant_migrations, tenant_migration_set};
 pub use crate::provisioning::{ProvisionRequest, Provisioned, provision};
-pub use crate::registry::{TenantRecord, TenantStatus, find_by_host, find_by_slug};
+pub use crate::registry::{TenantRecord, TenantStatus, find_by_host, find_by_ids, find_by_slug};
 pub use crate::scope::{current_tenant, identify_tenant, tenant_scope, with_tenant};
 
 /// Module name as registered in module-deps.toml.

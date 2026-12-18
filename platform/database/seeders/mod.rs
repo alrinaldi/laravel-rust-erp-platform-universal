@@ -5,7 +5,10 @@ use crate::models::User;
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
-    // User::factory().count(10).create().await?;
+    // The sample account has a publicly known factory password.
+    if !laravel::config().app.env.is_local() {
+        return Ok(());
+    }
 
     create!(User::factory() {
         name: "Test User",

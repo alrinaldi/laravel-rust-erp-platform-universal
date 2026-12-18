@@ -3,7 +3,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-#[model]
+#[model(connection = "landlord")]
 #[derive(Authenticatable)]
 pub struct User {
     pub id: u64,
