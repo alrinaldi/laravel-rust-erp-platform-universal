@@ -16,11 +16,12 @@ export default defineConfig(({ isSsrBuild }) => ({
         ignorePatterns: ['**/*.md', 'resources/views/**'],
     },
     plugins: lazyPlugins(() => [
-        laravel({
-            input: 'resources/js/app.tsx',
-            refresh: ['resources/views/**'],
-            detectTls: false,
-        }),
+        !process.env.VITEST &&
+            laravel({
+                input: 'resources/js/app.tsx',
+                refresh: ['resources/views/**'],
+                detectTls: false,
+            }),
         inertia(),
         react(),
         tailwindcss(),
