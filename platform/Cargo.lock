@@ -1356,6 +1356,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-configuration"
+version = "0.1.0"
+dependencies = [
+ "erp-audit",
+ "erp-currency",
+ "erp-localization",
+ "erp-organization",
+ "laravel-rust",
+ "serde",
+ "uuid",
+]
+
+[[package]]
+name = "erp-currency"
+version = "0.1.0"
+dependencies = [
+ "erp-audit",
+ "erp-kernel",
+ "laravel-rust",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "erp-identity"
 version = "0.1.0"
 dependencies = [
@@ -1386,6 +1410,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-localization"
+version = "0.1.0"
+dependencies = [
+ "laravel-rust",
+]
+
+[[package]]
 name = "erp-organization"
 version = "0.1.0"
 dependencies = [
@@ -1403,8 +1434,11 @@ dependencies = [
  "erp-audit",
  "erp-audit-store",
  "erp-authorization",
+ "erp-configuration",
+ "erp-currency",
  "erp-identity",
  "erp-kernel",
+ "erp-localization",
  "erp-organization",
  "erp-platform-audit",
  "erp-tenancy",

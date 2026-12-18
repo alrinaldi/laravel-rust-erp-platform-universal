@@ -128,3 +128,25 @@ pub async fn rename_unit(company: &str, code: &str, name: &str, version: i32) ->
     })
     .await
 }
+
+/// Persist the company side of a configuration change in the caller's transaction.
+pub async fn update_defaults(
+    tx: &mut db::Transaction<'_>,
+    company: Uuid,
+    version: i32,
+    timezone: &str,
+    currency: &str,
+    locale: Option<&str>,
+) -> laravel::Result<()> {
+    let count = db::query!(
+        tx,
+        "UPDATE org_companies SET timezone={timezone},currency={currency},locale={locale},
+        lock_version=lock_version+1,updated_at=now() WHERE id={company} AND lock_version={version}"
+    )
+    .update()
+    .await?;
+    if count != 1 {
+        return Err(laravel::abort(409));
+    }
+    Ok(())
+}

@@ -684,6 +684,89 @@ async fn verified_delegator_can_only_grant_permitted_roles(app: Application) -> 
             Some(count)
         );
     }
+    let fields = [
+        ("company", company.as_str()),
+        ("currency", "JPY"),
+        ("timezone", "Asia/Tokyo"),
+        ("locale", "en"),
+        ("lock_version", "0"),
+    ];
+    app.post("/workspace/settings")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .form(fields)
+        .await
+        .assert_status(403);
+    app.command(&format!(
+        "organization:access {slug} A {email} grant --role configurator"
+    ))
+    .await
+    .assert_successful();
+    let mut wrong = fields;
+    wrong[0] = ("company", "00000000-0000-0000-0000-000000000000");
+    app.post("/workspace/settings")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .form(wrong)
+        .await
+        .assert_status(403);
+    let mut invalid = fields;
+    invalid[1] = ("currency", "ZZZ");
+    app.post("/workspace/settings")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .form(invalid)
+        .await
+        .assert_status(422);
+    let response = app
+        .post("/workspace/settings")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .form(fields)
+        .await;
+    response.assert_redirect_to("/workspace/home?view=settings");
+    app.post("/workspace/settings")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .form(fields)
+        .await
+        .assert_status(409);
+    app.get("/workspace/home?view=settings")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .await
+        .assert_inertia()
+        .equals("view", "settings")
+        .equals("locale", "en")
+        .equals("companies.0.timezone", "Asia/Tokyo")
+        .equals("settings.policy.code", "JPY")
+        .equals("settings.policy.minor_units", 0)
+        .equals("settings.example", "1235")
+        .equals("companies.0.lock_version", 1);
+    let who = actor.id;
+    assert_eq!(
+        db::query!(
+            tenant,
+            "SELECT count(*) FROM audit_events WHERE event_type='cfg.setting.changed'
+        AND actor_user_id={who} AND company_id={company}::text::uuid
+        AND before_state->>'currency'='USD' AND after_state->>'currency'='JPY'"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(1)
+    );
+    app.command(&format!(
+        "organization:access {slug} A {email} revoke --role configurator"
+    ))
+    .await
+    .assert_successful();
+    app.get("/workspace/home?view=settings")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .await
+        .assert_inertia()
+        .equals("view", "overview")
+        .equals("settings", json!(null));
     drop_tenant_database(&slug).await;
     Ok(())
 }
@@ -722,4 +805,64 @@ async fn audit_failure_rolls_back_role_and_duplicate_grants_are_quiet(app: Appli
     .await?;
     drop_tenant_database(&slug).await;
     result
+}
+
+#[laravel::test]
+async fn settings_are_tenant_local_versioned_and_atomic(app: Application) -> laravel::Result<()> {
+    use erp_configuration::contracts as cfg;
+    use erp_currency::contracts as currency;
+    use erp_kernel::{CurrencyCode, Money};
+    use erp_localization::contracts as localization;
+    let (a, b) = (unique_slug(), unique_slug());
+    eprintln!("settings test databases erp_t_{a} erp_t_{b}");
+    for slug in [&a, &b] {
+        provision(&app, slug).await;
+    }
+    app.command(&format!("settings:defaults {a} en Asia/Tokyo JPY 0"))
+        .await
+        .assert_successful();
+    app.command(&format!("settings:defaults {a} id UTC USD 0"))
+        .await
+        .assert_failed();
+    app.command(&format!("settings:defaults {a} xx UTC USD 1"))
+        .await
+        .assert_failed();
+    app.command(&format!("settings:defaults {a} en Invalid/Zone USD 1"))
+        .await
+        .assert_failed();
+    app.command(&format!("settings:currency {a} USD --mode half_even --version 0"))
+        .await
+        .assert_successful();
+    app.command(&format!("settings:currency {a} USD --mode other --version 1"))
+        .await
+        .assert_failed();
+    for slug in [&a, &b] {
+        app.command(&format!("organization:company {slug} HQ Main"))
+            .await
+            .assert_successful();
+        let record = find_by_slug(&slug.parse().unwrap()).await?.unwrap();
+        with_tenant(&record,async {
+            let changed=slug==&a;
+            let company=erp_organization::contracts::company_id("HQ").await?;
+            let details=erp_organization::contracts::companies(&[company]).await?.pop().unwrap();
+            assert_eq!(details.currency,if changed{"JPY"}else{"IDR"});
+            assert_eq!(details.timezone,if changed{"Asia/Tokyo"}else{"Asia/Jakarta"});
+            assert_eq!(cfg::tenant().await?.locale,if changed{"en"}else{"id"});
+            assert_eq!(currency::lookup("IDR").await?.minor_units,2);
+            assert_eq!(currency::lookup("KWD").await?.minor_units,3);
+            let amount=Money::parse("1.005",CurrencyCode::USD).unwrap();
+            let rounded=currency::lookup("USD").await?.round(&amount).unwrap();
+            assert_eq!(rounded.amount().to_string(),if changed{"1.00"}else{"1.01"});
+            assert_eq!(localization::business_date(&details.timezone,16*3600).await?,if changed{"1970-01-02"}else{"1970-01-01"});
+            assert_eq!(db::query!("SELECT count(*) FROM audit_events WHERE event_type='cfg.setting.changed' AND company_id IS NULL")
+                .scalar::<i64>().await?,Some(if changed{2}else{0}));
+            db::query!("ALTER TABLE audit_events ADD CONSTRAINT reject_settings CHECK(event_type<>'cfg.setting.changed') NOT VALID").statement().await?;
+            let old=cfg::tenant().await?;
+            assert!(cfg::set_tenant(cfg::Defaults{timezone:"UTC".into(),currency:"USD".into(),locale:"en".into(),lock_version:old.lock_version}).await.is_err());
+            assert_eq!(cfg::tenant().await?.timezone,old.timezone);
+            Ok::<(),laravel::Error>(())
+        }).await??;
+        drop_tenant_database(slug).await;
+    }
+    Ok(())
 }

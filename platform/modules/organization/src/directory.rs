@@ -10,6 +10,8 @@ pub struct Company {
     pub name: String,
     pub timezone: String,
     pub currency: String,
+    pub locale: Option<String>,
+    pub lock_version: i32,
 }
 
 #[derive(Serialize)]
@@ -28,7 +30,7 @@ pub async fn companies(ids: &[Uuid]) -> laravel::Result<Vec<Company>> {
         return Ok(Vec::new());
     }
     db::query!(
-        "SELECT c.id,c.code,c.name,c.timezone,c.currency FROM org_companies c
+        "SELECT c.id,c.code,c.name,c.timezone,c.currency,c.locale,c.lock_version FROM org_companies c
         WHERE c.id IN ({...ids}) ORDER BY c.name,c.code"
     )
     .select()
@@ -41,6 +43,8 @@ pub async fn companies(ids: &[Uuid]) -> laravel::Result<Vec<Company>> {
             name: r.try_get("name")?,
             timezone: r.try_get("timezone")?,
             currency: r.try_get("currency")?,
+            locale: r.try_get("locale")?,
+            lock_version: r.try_get("lock_version")?,
         })
     })
     .collect()

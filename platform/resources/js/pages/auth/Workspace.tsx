@@ -1,3 +1,4 @@
+import { Settings } from '../../components/app/Settings';
 import { Form } from '@inertiajs/react';
 import { useState } from 'react';
 import { AppLayout, CompanySwitcher, address } from '../../components/app/AppLayout';
@@ -16,10 +17,20 @@ import {
     Select,
     TextInput,
 } from '../../components/ui';
-import { useLocale, type Translator } from '../../lib/i18n';
+import { formatBusinessDate, useLocale, type Translator } from '../../lib/i18n';
 import type { Company, Unit, WorkspaceProps } from '../../types/workspace';
 
-function CompanyBanner({ company, t, available }: { company?: Company; t: Translator; available: boolean }) {
+function CompanyBanner({
+    company,
+    t,
+    available,
+    date,
+}: {
+    date: string | null;
+    company?: Company;
+    t: Translator;
+    available: boolean;
+}) {
     return (
         <section className="company-banner mb-7 flex min-h-52 items-center px-6 py-8 sm:px-9">
             <Campus />
@@ -46,6 +57,11 @@ function CompanyBanner({ company, t, available }: { company?: Company; t: Transl
                             <span className="sr-only">{t('timezone')}</span>
                             {company.timezone}
                         </span>
+                        {date && (
+                            <span>
+                                {t('businessDate')} · {date}
+                            </span>
+                        )}
                     </div>
                 ) : (
                     <p className="mt-3 max-w-md text-text-muted">{t(available ? 'chooseHint' : 'noAccess')}</p>
@@ -192,13 +208,18 @@ function Directory({ data }: { data: WorkspaceProps & { t: Translator } }) {
     );
 }
 export default function Workspace(props: WorkspaceProps) {
-    const { locale, t, toggle } = useLocale();
+    const { locale, t, toggle } = useLocale(props.locale);
     const data = { ...props, t };
     const active = props.companies.find((c) => c.id === props.current);
     return (
         <AppLayout data={data} locale={locale} toggle={toggle}>
             {props.view === 'overview' && (
-                <CompanyBanner t={t} company={active} available={props.companies.length > 0} />
+                <CompanyBanner
+                    date={props.business_date && formatBusinessDate(props.business_date, locale)}
+                    t={t}
+                    company={active}
+                    available={props.companies.length > 0}
+                />
             )}
             {!active && props.companies.length > 0 && (
                 <section aria-label={t('chooseCompany')} className="panel p-5 sm:p-6">
@@ -206,7 +227,9 @@ export default function Workspace(props: WorkspaceProps) {
                 </section>
             )}
             {active &&
-                (props.view === 'access' ? (
+                (props.view === 'settings' && props.settings ? (
+                    <Settings company={active} key={active.id} settings={props.settings} t={t} locale={locale} />
+                ) : props.view === 'access' ? (
                     <Access
                         t={t}
                         delegation={props.delegation}

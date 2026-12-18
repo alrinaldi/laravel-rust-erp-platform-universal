@@ -29,15 +29,15 @@ allowed = []
 
 [modules.configuration]
 database = "tenant"
-allowed = ["organization"]
+allowed = ["organization", "currency", "localization", "audit"]
 
 [modules.localization]
 database = "tenant"
-allowed = ["organization"]
+allowed = []
 
 [modules.currency]
 database = "tenant"
-allowed = []
+allowed = ["audit"]
 
 [modules.masterdata]
 database = "tenant"

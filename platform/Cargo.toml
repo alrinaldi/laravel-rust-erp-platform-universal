@@ -13,6 +13,9 @@ license = "AGPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
+erp-configuration = { path = "modules/configuration" }
+erp-localization = { path = "modules/localization" }
+erp-currency = { path = "modules/currency" }
 erp-audit-store = { path = "crates/erp-audit-store" }
 erp-audit = { path = "modules/audit" }
 erp-platform-audit = { path = "modules/platform-audit" }
@@ -63,6 +66,9 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+erp-configuration.workspace = true
+erp-localization.workspace = true
+erp-currency.workspace = true
 erp-audit.workspace = true
 erp-platform-audit.workspace = true
 erp-kernel.workspace = true

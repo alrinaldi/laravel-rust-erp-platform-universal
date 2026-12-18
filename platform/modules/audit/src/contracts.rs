@@ -129,3 +129,52 @@ pub async fn denied(actor: u64, company: Option<Uuid>) -> laravel::Result<()> {
     };
     laravel::db::transaction(async |tx| Stream::Tenant.append(tx, row).await).await
 }
+
+pub enum Setting<'a> {
+    Defaults {
+        locale: Option<&'a str>,
+        timezone: &'a str,
+        currency: &'a str,
+    },
+    Rounding {
+        mode: &'a str,
+    },
+}
+impl Setting<'_> {
+    fn state(&self) -> serde_json::Value {
+        match self {
+            Self::Defaults {
+                locale,
+                timezone,
+                currency,
+            } => json!({"locale":locale,"timezone":timezone,"currency":currency}),
+            Self::Rounding { mode } => json!({"rounding_mode":mode}),
+        }
+    }
+}
+
+pub async fn setting(
+    tx: &mut Transaction<'_>,
+    company: Option<Uuid>,
+    actor: Option<u64>,
+    key: &str,
+    before: Setting<'_>,
+    after: Setting<'_>,
+) -> laravel::Result<()> {
+    let tenant = context::get::<Uuid>("tenant_id").ok_or_else(|| laravel::abort(403))?;
+    Stream::Tenant
+        .append(
+            tx,
+            Record {
+                tenant: Some(tenant),
+                company,
+                actor,
+                event: "cfg.setting.changed",
+                subject: "setting",
+                id: Some(key.to_owned()),
+                before: Some(before.state()),
+                after: Some(after.state()),
+            },
+        )
+        .await
+}

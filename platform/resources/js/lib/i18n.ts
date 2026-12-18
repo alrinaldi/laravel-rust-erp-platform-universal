@@ -4,6 +4,23 @@ import { auth } from './auth';
 const catalogue = {
     ...auth,
     account: ['Akun saya', 'My account'],
+    settings: ['Pengaturan', 'Settings'],
+    configurator: ['Pengelola pengaturan', 'Settings administrator'],
+    language: ['Bahasa perusahaan', 'Company language'],
+    inherit: ['Ikuti tenant', 'Use tenant language'],
+    businessDate: ['Tanggal bisnis', 'Business date'],
+    currentPolicy: ['Aturan mata uang tersimpan', 'Saved currency policy'],
+    minorUnits: ['Digit desimal', 'Decimal places'],
+    rounding: ['Pembulatan', 'Rounding'],
+    example: ['Contoh', 'Example'],
+    unknownCurrency: ['Pilih mata uang yang didukung.', 'Select a supported currency.'],
+    half_up: ['Nilai tengah menjauhi nol', 'Ties away from zero'],
+    half_even: ['Nilai tengah ke angka genap', 'Ties to even'],
+    half_down: ['Nilai tengah mendekati nol', 'Ties toward zero'],
+    up: ['Menjauhi nol', 'Away from zero'],
+    down: ['Mendekati nol', 'Toward zero'],
+    ceiling: ['Ke atas', 'Toward positive infinity'],
+    floor: ['Ke bawah', 'Toward negative infinity'],
     overview: ['Ringkasan', 'Overview'],
     organization: ['Organisasi', 'Organization'],
     access: ['Kelola akses', 'Manage access'],
@@ -91,13 +108,28 @@ export function translate(locale: Locale) {
         );
 }
 export type Translator = ReturnType<typeof translate>;
-export function useLocale() {
-    const [locale, setLocale] = useState<Locale>(() =>
-        typeof window !== 'undefined' && sessionStorage.getItem('locale') === 'en' ? 'en' : 'id',
-    );
+export function useLocale(fallback: Locale = 'id') {
+    const [preferred, setPreferred] = useState<Locale | null>(() => {
+        const stored = typeof window === 'undefined' ? null : sessionStorage.getItem('locale');
+        return stored === 'id' || stored === 'en' ? stored : null;
+    });
+    const locale = preferred ?? fallback;
     useEffect(() => {
         document.documentElement.lang = locale;
-        sessionStorage.setItem('locale', locale);
     }, [locale]);
-    return { locale, t: translate(locale), toggle: () => setLocale(locale === 'id' ? 'en' : 'id') };
+    return {
+        locale,
+        t: translate(locale),
+        toggle: () => {
+            const next = locale === 'id' ? 'en' : 'id';
+            sessionStorage.setItem('locale', next);
+            setPreferred(next);
+        },
+    };
+}
+export function formatBusinessDate(date: string, locale: Locale) {
+    return new Intl.DateTimeFormat(locale === 'id' ? 'id-ID' : 'en-US', {
+        dateStyle: 'medium',
+        timeZone: 'UTC',
+    }).format(new Date(date + 'T00:00:00Z'));
 }

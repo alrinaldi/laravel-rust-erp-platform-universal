@@ -12,6 +12,6 @@ cargo run -- organization:access demo AC owner@example.com grant
 cargo run -- organization:rename demo AC WH1 "Central Warehouse" 0
 ```
 
-Open the workspace and select AC. The directory displays the unit version used by the rename command. Stale versions fail. Parent codes resolve within the company and cannot be changed after creation. Codes are case-sensitive. Company creation checks the PostgreSQL timezone catalog and the three-letter uppercase currency format. Currency catalog validation belongs to S9.
+Open the workspace and select AC. The directory displays the unit version used by the rename command. Stale versions fail. Parent codes resolve within the company and cannot be changed after creation. Codes are case-sensitive. Company creation checks the PostgreSQL timezone catalog and the tenant currency catalog. Omitted values use the [tenant defaults](../configuration/README.md).
 
 The access command defaults to the company-wide reader role. Use `cargo run -- organization:access demo AC owner@example.com revoke` to remove that specific role. See [workspace authorization](../authorization/README.md) for site scopes, elevated roles and offboarding. Organization changes remain CLI-only.

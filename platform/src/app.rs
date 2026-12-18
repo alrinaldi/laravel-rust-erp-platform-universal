@@ -18,6 +18,9 @@ pub fn configure() -> ApplicationBuilder {
             providers.add(erp_tenancy::TenancyServiceProvider);
             providers.add(erp_organization::OrganizationServiceProvider);
             providers.add(erp_authorization::AuthorizationServiceProvider);
+            providers.add(erp_currency::CurrencyServiceProvider);
+            providers.add(erp_localization::LocalizationServiceProvider);
+            providers.add(erp_configuration::ConfigurationServiceProvider);
             providers.add(erp_identity::IdentityServiceProvider);
         })
         .with_migrations(migrations())
@@ -48,8 +51,11 @@ pub fn create() -> Application {
 /// (Tenancy adds its own). Add a module here when it is created (tools/new-module.sh).
 fn tenant_migrations() -> Vec<laravel::db::Migrations> {
     vec![
-        erp_organization::tenant_migrations(),
         erp_audit::tenant_migrations(),
+        erp_currency::tenant_migrations(),
+        erp_localization::tenant_migrations(),
+        erp_organization::tenant_migrations(),
+        erp_configuration::tenant_migrations(),
         erp_authorization::tenant_migrations(),
     ]
 }

@@ -39,6 +39,9 @@ fn declaration(method: &str, path: &str, handler: &str) -> Option<Access> {
         ("POST", "/workspace/company", "app::http::handlers::workspace::select") => {
             Permission(erp_authorization::contracts::Permission::ReadDirectory)
         }
+        ("POST", "/workspace/settings", "app::http::handlers::workspace::settings") => {
+            Permission(erp_authorization::contracts::Permission::ChangeSettings)
+        }
         ("POST", "/workspace/roles", "app::http::handlers::workspace::assign") => {
             Permission(erp_authorization::contracts::Permission::AssignRoles)
         }

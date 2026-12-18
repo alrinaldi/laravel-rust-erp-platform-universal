@@ -11,12 +11,37 @@ const fixture: WorkspaceProps = {
     account: 'Ayu Pratama',
     selector: 'https://example.test/auth/tenants',
     companies: [
-        { id: 'a', code: 'NSI', name: 'PT Nusantara Industri', currency: 'IDR', timezone: 'Asia/Jakarta' },
-        { id: 'b', code: 'MT', name: 'Mitra Teknik', currency: 'IDR', timezone: 'Asia/Makassar' },
+        {
+            locale: null,
+            lock_version: 0,
+            id: 'a',
+            code: 'NSI',
+            name: 'PT Nusantara Industri',
+            currency: 'IDR',
+            timezone: 'Asia/Jakarta',
+        },
+        {
+            locale: null,
+            lock_version: 0,
+            id: 'b',
+            code: 'MT',
+            name: 'Mitra Teknik',
+            currency: 'IDR',
+            timezone: 'Asia/Makassar',
+        },
     ],
     current: 'a',
     view: 'overview',
-    navigation: ['overview', 'organization', 'access'],
+    navigation: ['overview', 'organization', 'access', 'settings'],
+    locale: 'id',
+    business_date: '2026-08-01',
+    settings: {
+        tenant_locale: 'id',
+        zones: ['Asia/Jakarta', 'Asia/Makassar', 'Asia/Tokyo'],
+        currencies: ['IDR', 'JPY'],
+        example: '1234.57',
+        policy: { code: 'IDR', minor_units: 2, rounding_mode: 'half_up', lock_version: 0 },
+    },
     units: [
         { name: 'Operasional', kind: 'business_unit', code: 'OPS', depth: 0, lock_version: 1 },
         { name: 'Jakarta', kind: 'site', code: 'JKT', depth: 1, lock_version: 0 },
@@ -115,6 +140,14 @@ for (const locale of ['id', 'en']) {
         await scan(page);
         await page.setViewportSize({ width: 360, height: 780 });
         await scan(page);
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.getByRole('link', { name: id ? 'Pengaturan' : 'Settings' }).press('Enter');
+        await expect(page.getByLabel(id ? 'Bahasa perusahaan' : 'Company language')).toHaveValue('inherit');
+        await expect(page.getByText(/→/)).toContainText(id ? '1.234,57' : '1,234.57');
+        await scan(page);
+        await page.screenshot({ path: info.outputPath('settings.png'), fullPage: true });
+        await page.setViewportSize({ width: 360, height: 780 });
+        await scan(page);
         await page.getByRole('button', { name: id ? 'Menu utama' : 'Main menu' }).press('Enter');
         await page
             .getByRole('dialog')
@@ -145,4 +178,23 @@ test('first visit, account menu and revocation confirmation', async ({ page }) =
     await scan(page);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Simpan perubahan' })).toBeFocused();
+});
+
+test('submits the selected company and saved version with the new defaults', async ({ page }) => {
+    await serve(page);
+    await page.goto('https://example.test/workspace/home?view=settings');
+    await page.getByLabel('Bahasa perusahaan').selectOption('en');
+    await page.getByLabel('Zona waktu').selectOption('Asia/Tokyo');
+    await page.getByLabel('Mata uang', { exact: true }).selectOption('JPY');
+    const submitted = page.waitForRequest(
+        (request) => request.method() === 'POST' && request.url().endsWith('/workspace/settings'),
+    );
+    await page.getByRole('button', { name: 'Simpan perubahan' }).press('Enter');
+    expect((await submitted).postDataJSON()).toMatchObject({
+        company: 'a',
+        lock_version: '0',
+        locale: 'en',
+        timezone: 'Asia/Tokyo',
+        currency: 'JPY',
+    });
 });

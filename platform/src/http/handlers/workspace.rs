@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use erp_authorization::contracts::{self as iam, Actor, Directory, Role};
+use erp_configuration::contracts as cfg;
+use erp_currency::contracts as currency;
 use erp_identity::contracts::{User, Workspace, authorize_workspace};
+use erp_localization::contracts as localization;
 use laravel::{
     auth::Auth,
     inertia::{self, Page, props},
@@ -27,6 +30,7 @@ pub async fn show(auth: Auth<User>, session: Session, request: Request) -> larav
         companies,
         current,
         mut units,
+        can_configure,
         delegation,
         assignments,
     } = iam::directory(actor(&workspace), session.get::<Uuid>("selected_company")).await?;
@@ -47,11 +51,45 @@ pub async fn show(auth: Auth<User>, session: Session, request: Request) -> larav
     if !delegation.is_empty() {
         navigation.push("access");
     }
+    if can_configure {
+        navigation.push("settings");
+    }
     let view = filters
         .view
         .as_deref()
         .filter(|v| navigation.contains(v))
         .unwrap_or("overview");
+    let tenant_locale = cfg::tenant().await?.locale;
+    let active = companies.iter().find(|c| Some(c.id) == current);
+    let locale = active.and_then(|c| c.locale.as_deref()).unwrap_or(&tenant_locale);
+    let business_date = if let Some(company) = active {
+        Some(localization::business_date(&company.timezone, laravel::now().timestamp().as_second()).await?)
+    } else {
+        None
+    };
+    let settings = if view == "settings"
+        && let Some(company) = active
+    {
+        let policy = currency::find(&company.currency).await?;
+        let example = if let Some(ref policy) = policy {
+            let amount = erp_kernel::Money::parse("1234.565", policy.code).map_err(|_| laravel::abort(500))?;
+            Some(
+                policy
+                    .round(&amount)
+                    .map_err(|_| laravel::abort(500))?
+                    .amount()
+                    .to_string(),
+            )
+        } else {
+            None
+        };
+        Some(
+            serde_json::json!({"tenant_locale":tenant_locale,"zones":localization::zones().await?,
+            "currencies":currency::codes().await?,"policy":policy,"example":example}),
+        )
+    } else {
+        None
+    };
     let directory = view == "organization";
     let q = if directory { filters.q.trim() } else { "" };
     let sort = if directory && matches!(filters.sort.as_deref(), Some("name" | "code")) {
@@ -79,7 +117,7 @@ pub async fn show(auth: Auth<User>, session: Session, request: Request) -> larav
     let units = units.into_iter().skip((page - 1) * size).take(size).collect::<Vec<_>>();
     Ok(inertia::render(
         "auth/Workspace",
-        props! {name,selector,account,navigation,view,companies,current,units,delegation,assignments,q,sort,page,pages,total},
+        props! {name,selector,account,navigation,view,locale,business_date,settings,companies,current,units,delegation,assignments,q,sort,page,pages,total},
     )
     .encrypt_history(true))
 }
@@ -162,4 +200,56 @@ pub async fn assign(auth: Auth<User>, session: Session, input: ValidRequest<Role
     iam::change(actor, company, form.site.as_deref(), target, role, grant).await?;
     inertia::clear_history()?;
     Ok(Redirect::to("/workspace/home?view=access"))
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct CompanySettings {
+    #[validate(required, max_length(36))]
+    company: String,
+    #[validate(required, max_length(64))]
+    timezone: String,
+    #[validate(required, max_length(3))]
+    currency: String,
+    #[validate(required, max_length(7))]
+    locale: String,
+    #[validate(required, min_value(0))]
+    lock_version: i32,
+}
+
+pub async fn settings(
+    auth: Auth<User>,
+    session: Session,
+    input: ValidRequest<CompanySettings>,
+) -> laravel::Result<Redirect> {
+    let (form, request) = input.into_parts();
+    let workspace = authorize_workspace(auth, &session, &request).await?;
+    let company = session
+        .get::<Uuid>("selected_company")
+        .filter(|id| id.to_string() == form.company)
+        .ok_or_else(|| laravel::abort(403))?;
+    let who = actor(&workspace);
+    let next = cfg::Defaults {
+        timezone: form.timezone,
+        currency: form.currency,
+        lock_version: form.lock_version,
+        locale: if form.locale == "inherit" {
+            String::new()
+        } else {
+            form.locale
+        },
+    };
+    laravel::db::transaction(async |tx| {
+        // Grant and revoke commands take the same lock before changing policy.
+        erp_organization::contracts::lock_company(company).await?;
+        if !iam::policy(who)
+            .await?
+            .can(iam::Permission::ChangeSettings, iam::Scope { company, site: None })
+        {
+            return Err(laravel::abort(403));
+        }
+        cfg::set_company(tx, company, who.user, next).await
+    })
+    .await?;
+    Ok(Redirect::to("/workspace/home?view=settings"))
 }

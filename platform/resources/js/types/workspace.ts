@@ -1,6 +1,15 @@
-export type View = 'overview' | 'organization' | 'access';
-export type Role = 'reader' | 'delegator' | 'manager';
-export type Company = { id: string; code: string; name: string; timezone: string; currency: string };
+import type { Locale } from '../lib/i18n';
+export type View = 'overview' | 'organization' | 'access' | 'settings';
+export type Role = 'reader' | 'delegator' | 'manager' | 'configurator';
+export type Company = {
+    id: string;
+    code: string;
+    name: string;
+    locale: Locale | null;
+    lock_version: number;
+    timezone: string;
+    currency: string;
+};
 export type Unit = {
     code: string;
     name: string;
@@ -12,6 +21,20 @@ export type WorkspaceProps = {
     name: string;
     selector: string;
     account: string;
+    locale: Locale;
+    business_date: string | null;
+    settings: {
+        tenant_locale: Locale;
+        zones: string[];
+        currencies: string[];
+        example: string | null;
+        policy: {
+            code: string;
+            minor_units: number;
+            lock_version: number;
+            rounding_mode: 'half_up' | 'half_even' | 'half_down' | 'up' | 'down' | 'floor' | 'ceiling';
+        } | null;
+    } | null;
     navigation: View[];
     view: View;
     companies: Company[];

@@ -3,7 +3,7 @@ use erp_organization::contracts as org;
 use erp_tenancy::contracts::{find_by_slug, with_tenant};
 use laravel::console::command;
 
-async fn scoped(slug: String, action: impl Future<Output = laravel::Result<()>>) -> laravel::Result<()> {
+pub(super) async fn scoped(slug: String, action: impl Future<Output = laravel::Result<()>>) -> laravel::Result<()> {
     let tenant = find_by_slug(&slug.parse().map_err(|_| laravel::abort(422))?)
         .await?
         .ok_or_else(|| laravel::abort(404))?;
@@ -12,8 +12,20 @@ async fn scoped(slug: String, action: impl Future<Output = laravel::Result<()>>)
 
 /// Register a company in a tenant database.
 #[command("organization:company")]
-async fn company(slug: String, code: String, name: String, timezone: String, currency: String) -> laravel::Result<()> {
-    scoped(slug, org::create_company(&code, &name, &timezone, &currency)).await
+async fn company(
+    slug: String,
+    code: String,
+    name: String,
+    timezone: Option<String>,
+    currency: Option<String>,
+) -> laravel::Result<()> {
+    scoped(slug, async {
+        let defaults = erp_configuration::contracts::tenant().await?;
+        let currency = currency.unwrap_or(defaults.currency);
+        erp_currency::contracts::lookup(&currency).await?;
+        org::create_company(&code, &name, &timezone.unwrap_or(defaults.timezone), &currency).await
+    })
+    .await
 }
 
 /// Add a business_unit, site, department or warehouse under an optional parent code.

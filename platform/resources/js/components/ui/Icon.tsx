@@ -1,4 +1,5 @@
 const paths = {
+    settings: 'M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
     overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     organization: 'M9 3h6v5H9z M3 16h6v5H3z M15 16h6v5h-6z M12 8v4 M6 16v-4h12v4',
     access: 'M12 2 3.5 5.5V11q0 7 8.5 11 8.5-4 8.5-11V5.5z M8.5 11.5l2.5 2.5 4.5-5',

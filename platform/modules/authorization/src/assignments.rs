@@ -38,6 +38,7 @@ pub struct Delegation {
 }
 
 pub struct Directory {
+    pub can_configure: bool,
     pub companies: Vec<org::Company>,
     pub current: Option<Uuid>,
     pub units: Vec<org::Unit>,
@@ -72,6 +73,8 @@ pub async fn directory(actor: Actor, selected: Option<Uuid>) -> laravel::Result<
     let companies = org::companies(&access.visible_companies()).await?;
     let current = selected.filter(|id| companies.iter().any(|c| c.id == *id));
     let mut result = Directory {
+        can_configure: current
+            .is_some_and(|company| access.can(Permission::ChangeSettings, Scope { company, site: None })),
         companies,
         current,
         units: vec![],
@@ -186,6 +189,9 @@ async fn persist(
     grant: bool,
 ) -> laravel::Result<()> {
     db::transaction(async |tx| {
+        if role == Role::Configurator && site.is_some() {
+            return Err(laravel::abort(422));
+        }
         // Serialize assignment changes before re-reading the assigner's rights.
         org::lock_company(company).await?;
         let site = match site {

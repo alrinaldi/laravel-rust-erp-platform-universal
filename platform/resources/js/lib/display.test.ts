@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { formatMoney, formatQuantity } from './money';
-import { translate } from './i18n';
+import { formatBusinessDate, translate } from './i18n';
 import { errorKey } from './errors';
 
 it('preserves decimal strings beyond the safe integer range', () => {
@@ -13,4 +13,9 @@ it('renders local labels, paging and safe error fallbacks', () => {
     expect(translate('en')('site')).toBe('Site');
     expect(errorKey(409)).toBe('conflict');
     expect(errorKey(502)).toBe('failed');
+});
+it('keeps server business dates and currency scale in local display', () => {
+    expect(formatBusinessDate('2026-08-01', 'id')).toBe('1 Agu 2026');
+    expect(formatBusinessDate('2026-08-01', 'en')).toBe('Aug 1, 2026');
+    expect(formatMoney('12', 'USD', 'en', 3)).toBe('$12.000');
 });
