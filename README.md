@@ -16,8 +16,5 @@ Platform core: AGPL-3.0-or-later. Extension SDK, templates and examples: Apache-
 
 > **Status:** M0 (architecture definition). Laravel Rust is pre-1.0; implementation starts after the runtime spike in `spikes/laravel-rust/` passes.
 
-## Start here
-Read `CLAUDE.md`, `AGENTS.md`, `docs/PRD.md`, `docs/ARCHITECTURE.md`, `adr/README.md` and `docs/M0_IMPLEMENTATION_PLAN.md`.
-
 ## Repository map
-`docs/` product and engineering specifications · `adr/` architecture decisions · `studio/` Studio specification · `reverse-engineering/` lawful comparative research · `spikes/` technical spikes.
+`spikes/` technical spikes, including the Laravel Rust runtime spike (`spikes/laravel-rust/`).

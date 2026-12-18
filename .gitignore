@@ -30,9 +30,18 @@ storage/framework/cache/
 # Tool lock files
 skills-lock.json.lock*
 
-# Local-only: agent skills (blueprint docs, CLAUDE.md and AGENTS.md ARE tracked)
+# Local-only: agent skills/instructions and blueprint docs (owner decision: code only in the repo)
 .claude/
+.agents/
+CLAUDE.md
+AGENTS.md
 skills-lock.json
+PACKAGE_CONTENTS.md
+/docs/
+/adr/
+/studio/
+/reverse-engineering/
+graphify-out/
 
 # Rust build output
 spikes/**/target/
