@@ -57,7 +57,7 @@
 |---|---|
 | S6 | Global identity (landlord accounts + memberships, session regeneration on tenant switch) — design-level; build in M1 S3/S4 |
 | S8 | Module crates in a Cargo workspace with contract-only dependencies — pure Cargo/Rust, low risk; done in M1 S2 |
-| S10 | Release build time, binary size, idle memory — see section below; `cargo deny` to be wired in CI (T0.9) |
+| S10 | Measured (2 vCPU, Rust 1.97): **release cold build 11 min 42 s**, release binary **61.2 MB** (not stripped), idle RSS of `serve` **31.2 MB**. CI needs build caching; `cargo deny` wiring is part of T0.9 |
 | S2 | PostgreSQL 18 `uuidv7()` default (tested PG 16 only; app-side v7 works) |
 
 **Status: GO** for ADR-015 implementation, with F2 recorded as a framework risk (R-14) and F1/F3/F4 as M1 rules.
