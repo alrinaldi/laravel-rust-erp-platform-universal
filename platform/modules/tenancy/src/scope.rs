@@ -28,7 +28,7 @@ where
         return Err(TenancyError::NotActive(record.slug.to_string()));
     }
     let connection = connections::ensure(record).await?;
-    let _restore = ContextGuard::enter(record.slug.to_string());
+    let _restore = ContextGuard::enter(record.slug.to_string(), record.id.as_uuid());
     Ok(db::using_connection(connection, future).await)
 }
 
@@ -36,18 +36,25 @@ where
 /// runs after `with_tenant` (or after a panic inside it) never inherits this tenant.
 struct ContextGuard {
     previous: Option<String>,
+    previous_id: Option<uuid::Uuid>,
 }
 
 impl ContextGuard {
-    fn enter(slug: String) -> Self {
+    fn enter(slug: String, id: uuid::Uuid) -> Self {
+        let previous_id = context::get("tenant_id");
+        context::add("tenant_id", id);
         let previous = context::get::<String>(CONTEXT_KEY);
         context::add(CONTEXT_KEY, slug);
-        Self { previous }
+        Self { previous, previous_id }
     }
 }
 
 impl Drop for ContextGuard {
     fn drop(&mut self) {
+        match self.previous_id {
+            Some(id) => context::add("tenant_id", id),
+            None => context::forget("tenant_id"),
+        }
         match self.previous.take() {
             Some(previous) => context::add(CONTEXT_KEY, previous),
             None => context::forget(CONTEXT_KEY),
@@ -85,5 +92,7 @@ pub async fn tenant_scope(next: laravel::queue::Next) -> laravel::Result<()> {
     let record = find_by_slug(&slug)
         .await?
         .ok_or_else(|| TenancyError::NotFound(slug.to_string()))?;
+    let correlation_id = erp_platform_audit::contracts::correlation();
+    tracing::info!(%correlation_id,tenant=%slug,"tenant job started");
     with_tenant(&record, next.run()).await?
 }

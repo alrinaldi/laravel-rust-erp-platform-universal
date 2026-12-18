@@ -52,6 +52,7 @@ pub async fn select(auth: Auth<User>, session: Session, input: ValidRequest<Sele
         .visible_companies()
         .contains(&company)
     {
+        erp_audit::contracts::denied(workspace.user_id, None).await?;
         return Err(laravel::abort(404));
     }
     session.put("selected_company", company);
@@ -95,6 +96,7 @@ pub async fn assign(auth: Auth<User>, session: Session, input: ValidRequest<Role
         .iter()
         .any(|d| d.site == form.site && d.roles.contains(&role.code()))
     {
+        erp_audit::contracts::denied(workspace.user_id, Some(company)).await?;
         return Err(laravel::abort(403));
     }
     let target = erp_identity::contracts::member_id(workspace.tenant, &form.email).await?;

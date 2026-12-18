@@ -5,23 +5,23 @@
 
 [modules.tenancy]
 database = "landlord"
-allowed = []
+allowed = ["platform-audit"]
 
 [modules.identity]
 database = "landlord"
-allowed = ["tenancy"]
+allowed = ["tenancy", "platform-audit"]
 
-[modules.platformaudit]
+[modules.platform-audit]
 database = "landlord"
 allowed = []
 
 [modules.organization]
 database = "tenant"
-allowed = []
+allowed = ["audit"]
 
 [modules.authorization]
 database = "tenant"
-allowed = ["organization"]
+allowed = ["organization", "audit"]
 
 [modules.audit]
 database = "tenant"

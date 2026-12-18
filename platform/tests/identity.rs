@@ -17,6 +17,17 @@ async fn generic_failure_and_account_limit(app: Application) {
             .await
             .assert_status(429);
     }
+    let db = db::connection("landlord").unwrap();
+    assert_eq!(
+        db::query!(
+            db,
+            "SELECT count(*) FROM platform_audit_events WHERE event_type='security.rate_limited'"
+        )
+        .scalar::<i64>()
+        .await
+        .unwrap(),
+        Some(2)
+    );
 }
 
 use laravel::db;
@@ -354,6 +365,29 @@ async fn enrollment_and_single_use_factors_protect_admin_sessions(app: Applicati
             .assert_inertia()
             .equals("tenants.0.required", required == "true");
     }
+    let correlation = uuid::Uuid::parse_str(confirmed.header("x-correlation-id").unwrap()).unwrap();
+    assert_eq!(
+        db::query!(
+            db,
+            "SELECT count(*) FROM platform_audit_events
+        WHERE correlation_id={correlation} AND actor_user_id={id}
+        AND event_type IN ('auth.mfa.enrolled','auth.signin.succeeded') AND after_state IS NULL"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(2)
+    );
+    assert_eq!(
+        db::query!(
+            db,
+            "SELECT count(*) FROM platform_audit_events
+        WHERE event_type='cfg.setting.changed' AND actor_user_id={id} AND tenant_id={tenant}
+        AND before_state->>'required' <> after_state->>'required'"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(2)
+    );
     let rescue = app.post("/auth/login").form(credentials).await;
     app.post("/auth/mfa")
         .with_cookies_from(&rescue)

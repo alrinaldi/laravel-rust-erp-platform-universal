@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use crate::contracts::DATABASE;
+use erp_platform_audit::contracts::Event as Audit;
 use erp_tenancy::contracts::TenantStatus;
 use laravel::db;
 use uuid::Uuid;
@@ -81,12 +82,12 @@ pub(crate) async fn set_policy(user: u64, tenant: Uuid, required: bool) -> larav
         {
             return Err(laravel::abort(403));
         }
-        if required {
-            db::query!(
+        let changed = if required {
+            let inserted = db::query!(
                 tx,
                 "INSERT INTO identity_mfa_required_tenants(tenant_id) VALUES ({tenant}) ON CONFLICT DO NOTHING"
             )
-            .statement()
+            .update()
             .await?;
             db::query!(
                 tx,
@@ -94,10 +95,14 @@ pub(crate) async fn set_policy(user: u64, tenant: Uuid, required: bool) -> larav
             )
             .delete()
             .await?;
+            inserted
         } else {
             db::query!(tx, "DELETE FROM identity_mfa_required_tenants WHERE tenant_id={tenant}")
                 .delete()
-                .await?;
+                .await?
+        };
+        if changed > 0 {
+            Audit::Policy { tenant, user, required }.write(tx).await?;
         }
         Ok(())
     })

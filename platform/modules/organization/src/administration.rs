@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Trusted operator commands only. No membership or identity flags confer write access.
+use erp_audit::contracts::{Event, write};
 use laravel::db;
 use uuid::Uuid;
 
@@ -33,7 +34,16 @@ pub async fn create_company(code: &str, name: &str, timezone: &str, currency: &s
         .scalar::<Uuid>()
         .await?;
         result.ok_or_else(|| laravel::abort(422))?;
-        Ok(())
+        write(
+            tx,
+            id,
+            Event::Company {
+                code,
+                timezone,
+                currency,
+            },
+        )
+        .await
     })
     .await
 }
@@ -64,17 +74,57 @@ pub async fn create_unit(
         .scalar::<Uuid>()
         .await?;
         result.ok_or_else(|| laravel::abort(422))?;
-        Ok(())
+        let company = crate::directory::company_id(company).await?;
+        write(
+            tx,
+            company,
+            Event::Unit {
+                id,
+                code,
+                name,
+                previous: None,
+            },
+        )
+        .await
     })
     .await
 }
 
 pub async fn rename_unit(company: &str, code: &str, name: &str, version: i32) -> laravel::Result<()> {
     validate(code, name)?;
-    db::transaction(async |tx|{
-        let changed=db::query!(tx,"UPDATE org_units u SET name={name},updated_at=now(),lock_version=u.lock_version+1
-            FROM org_companies c WHERE c.id=u.company_id AND c.code={company} AND u.code={code} AND u.lock_version={version}").update().await?;
-        if changed!=1 {return Err(laravel::abort(409));}
-        Ok(())
-    }).await
+    db::transaction(async |tx| {
+        let company = crate::directory::company_id(company).await?;
+        let unit = db::query!(
+            tx,
+            "SELECT id,name FROM org_units WHERE company_id={company} AND code={code}
+            AND lock_version={version} FOR UPDATE"
+        )
+        .select()
+        .await?;
+        let unit = unit.first().ok_or_else(|| laravel::abort(409))?;
+        let id = unit.try_get::<Uuid>("id")?;
+        let previous = unit.try_get::<String>("name")?;
+        if previous == name {
+            return Ok(());
+        }
+        db::query!(
+            tx,
+            "UPDATE org_units SET name={name},updated_at=now(),lock_version=lock_version+1
+            WHERE company_id={company} AND id={id}"
+        )
+        .update()
+        .await?;
+        write(
+            tx,
+            company,
+            Event::Unit {
+                id,
+                code,
+                name,
+                previous: Some(previous),
+            },
+        )
+        .await
+    })
+    .await
 }

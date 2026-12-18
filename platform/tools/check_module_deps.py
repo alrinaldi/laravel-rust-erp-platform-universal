@@ -56,6 +56,8 @@ def check(metadata: dict, rules: dict[str, dict]) -> list[str]:
             errors.append(f"{name}: module crate is not listed in module-deps.toml")
             continue
         allowed = {PREFIX + dep for dep in rule["allowed"]} | ALWAYS_ALLOWED
+        if module in {"audit", "platform-audit"}:
+            allowed.add("erp-audit-store")
         for dep in pkg["dependencies"]:
             dep_name = dep["name"]
             if dep_name not in workspace:

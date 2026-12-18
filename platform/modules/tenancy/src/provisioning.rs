@@ -133,12 +133,21 @@ async fn create_database(database_name: &str) -> Result<(), TenancyError> {
 async fn set_status(record: &TenantRecord, status: TenantStatus) -> Result<(), TenancyError> {
     let landlord = db::connection(LANDLORD_CONNECTION)?;
     let (id, status) = (record.id.as_uuid(), status.as_str());
-    db::query!(
-        landlord,
-        "UPDATE tenancy_tenants SET status = {status}, updated_at = now(), lock_version = lock_version + 1 WHERE id = {id}"
-    )
-    .statement()
-    .await?;
+    landlord
+        .transaction(async |tx| {
+            db::query!(
+                tx,
+                "UPDATE tenancy_tenants SET status = {status}, updated_at = now(),
+                 lock_version = lock_version + 1 WHERE id = {id}"
+            )
+            .statement()
+            .await?;
+            if status == "active" {
+                erp_platform_audit::contracts::Event::Provisioned(id).write(tx).await?;
+            }
+            Ok(())
+        })
+        .await?;
     Ok(())
 }
 

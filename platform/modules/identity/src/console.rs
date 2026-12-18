@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use erp_platform_audit::contracts::Event as Audit;
 use laravel::console::{Console, command};
 
 use crate::contracts::{DATABASE, MODULE};
@@ -36,9 +37,10 @@ async fn invite(email: String, #[arg(long)] name: String, console: &mut Console)
             "INSERT INTO users(name,email,password,created_at,updated_at)
             VALUES ({name},{email},{value},now(),now()) ON CONFLICT(email) DO NOTHING RETURNING id"
         )
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?;
-        if created.is_some() {
+        if let Some(id) = created {
+            Audit::Invited(id).write(tx).await?;
             reset::issue(&email).await?;
         }
         Ok(())
@@ -75,6 +77,13 @@ async fn membership(email: String, slug: String, access: String, console: &mut C
     }
     let db = db::connection(DATABASE)?;
     db.transaction(async |tx| {
+        let previous = db::query!(
+            tx,
+            "SELECT is_admin FROM identity_memberships
+            WHERE user_id={user} AND tenant_id={tenant} AND revoked_at IS NULL FOR UPDATE"
+        )
+        .scalar::<bool>()
+        .await?;
         let changed = if revoke {
             db::query!(
                 tx,
@@ -95,6 +104,14 @@ async fn membership(email: String, slug: String, access: String, console: &mut C
             .await?
         };
         if changed > 0 {
+            Audit::Membership {
+                tenant,
+                user,
+                previous,
+                admin: (!revoke).then_some(admin),
+            }
+            .write(tx)
+            .await?;
             db::query!(
                 tx,
                 "DELETE FROM identity_workspace_sessions WHERE user_id={user} AND tenant_id={tenant}"
@@ -122,12 +139,19 @@ async fn operator(email: String, state: String, console: &mut Console) -> larave
         return Err(laravel::abort(403));
     }
     let db = db::connection(DATABASE)?;
-    db::query!(
-        db,
-        "UPDATE users SET is_platform_operator={enable}, updated_at=now()
+    db.transaction(async |tx| {
+        let changed = db::query!(
+            tx,
+            "UPDATE users SET is_platform_operator={enable}, updated_at=now()
         WHERE id={user} AND is_platform_operator<>{enable}"
-    )
-    .update()
+        )
+        .update()
+        .await?;
+        if changed > 0 {
+            Audit::Operator(user, enable).write(tx).await?;
+        }
+        Ok(())
+    })
     .await?;
     console.info("Operator status applied.");
     Ok(())

@@ -3,6 +3,7 @@ use crate::{
     contracts::DATABASE,
     secrets::{digest, random},
 };
+use erp_platform_audit::contracts::Event as Audit;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page};
 use laravel::mail::Message;
@@ -132,7 +133,7 @@ async fn consume(email: &str, code: &str, password: &Password) -> laravel::Resul
             WHERE r.user_id=u.id AND u.email={email} AND r.digest={token} AND r.expires_at>to_timestamp({now})
             RETURNING r.user_id"
         )
-        .scalar::<i64>()
+        .scalar::<u64>()
         .await?
         else {
             return Ok(false);
@@ -153,6 +154,7 @@ async fn consume(email: &str, code: &str, password: &Password) -> laravel::Resul
         db::query!(tx, "DELETE FROM identity_workspace_sessions WHERE user_id={id}")
             .delete()
             .await?;
+        Audit::Reset(id).write(tx).await?;
         Ok(true)
     })
     .await

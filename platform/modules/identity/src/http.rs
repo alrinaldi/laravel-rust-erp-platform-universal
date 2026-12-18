@@ -5,6 +5,7 @@ use crate::{
     mfa::{self, Action, Challenge},
     user::User,
 };
+use erp_platform_audit::contracts::Event as Audit;
 use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::http::{Next, middleware};
@@ -91,11 +92,20 @@ async fn store(auth: Auth<User>, session: Session, input: ValidRequest<Login>) -
         session.put("identity_challenge", pending);
         return Ok(Redirect::to("/auth/mfa"));
     }
-    finish(auth, session, user, None).await
+    let result = laravel::db::connection(crate::contracts::DATABASE)?
+        .transaction(async |tx| {
+            Audit::SignIn(user.id).write(tx).await?;
+            finish(auth, &session, user, None).await
+        })
+        .await;
+    if result.is_err() {
+        session.invalidate()?;
+    }
+    result
 }
 
-async fn finish(auth: Auth<User>, session: Session, user: User, factor: Option<Uuid>) -> laravel::Result<Redirect> {
-    crate::workspace::revoke(&session).await?;
+async fn finish(auth: Auth<User>, session: &Session, user: User, factor: Option<Uuid>) -> laravel::Result<Redirect> {
+    crate::workspace::revoke(session).await?;
     session.flush();
     auth.login(&user).await?;
     if let Some(id) = factor {
@@ -135,14 +145,31 @@ async fn verify(auth: Auth<User>, session: Session, input: ValidRequest<Verifica
     let (challenge, user) = pending(&session).await?;
     rate_limit::attempt(&format!("identity:mfa:ip:{}", request.ip()), Limit::per_minute(20)).await??;
     rate_limit::attempt(&format!("identity:mfa:{}", user.id), Limit::per_minute(5)).await??;
-    let Some(factor) = challenge.confirm(form.password.as_str()).await? else {
-        invalid!(password => "identity.invalid_code");
-    };
-    finish(auth, session, user, Some(factor)).await
+    let result = laravel::db::connection(crate::contracts::DATABASE)?
+        .transaction(async |tx| {
+            let Some(factor) = challenge.confirm(form.password.as_str()).await? else {
+                Audit::MfaFailed(user.id).write(tx).await?;
+                return Ok(None);
+            };
+            Audit::SignIn(user.id).write(tx).await?;
+            finish(auth, &session, user, Some(factor)).await.map(Some)
+        })
+        .await;
+    match result {
+        Ok(Some(redirect)) => Ok(redirect),
+        Ok(None) => {
+            invalid!(password => "identity.invalid_code");
+        }
+        Err(error) => {
+            session.invalidate()?;
+            Err(error)
+        }
+    }
 }
 
 // Apply a 1–64 second cooldown after ten failures within the hour.
 async fn record_failure(key: &str, delay: &str) -> laravel::Result<()> {
+    Audit::Failed.record().await?;
     laravel::cache::add(key, 0_i64, 1.hour()).await?;
     let failures = laravel::cache::increment(key, 1).await?.unwrap_or(1);
     if failures >= 10 {
@@ -153,8 +180,17 @@ async fn record_failure(key: &str, delay: &str) -> laravel::Result<()> {
 }
 
 async fn destroy(auth: Auth<User>, session: Session) -> laravel::Result<Redirect> {
-    crate::workspace::revoke(&session).await?;
-    auth.logout().await?;
+    let user = auth.user().await?;
+    laravel::db::connection(crate::contracts::DATABASE)?
+        .transaction(async |tx| {
+            crate::workspace::revoke(&session).await?;
+            if let Some(user) = user {
+                Audit::SignOut(user.id).write(tx).await?;
+            }
+            auth.logout().await?;
+            Ok(())
+        })
+        .await?;
     inertia::clear_history()?;
     Ok(Redirect::to("/auth/login"))
 }

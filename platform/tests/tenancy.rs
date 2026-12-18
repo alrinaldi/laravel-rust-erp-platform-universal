@@ -130,6 +130,7 @@ async fn a_database_that_belongs_to_another_tenant_is_rejected(app: Application)
 
 #[derive(Queueable)]
 struct WhoAmI {
+    correlation: String,
     expected: String,
 }
 
@@ -140,6 +141,9 @@ impl WhoAmI {
     }
 
     async fn handle(self) -> laravel::Result<()> {
+        if laravel::context::get::<String>("correlation_id").as_deref() != Some(self.correlation.as_str()) {
+            return Err(laravel::Error::msg("job lost correlation"));
+        }
         let seen = db::query!("SELECT tenant_slug FROM tenancy_tenant_meta WHERE id = 1")
             .scalar::<String>()
             .await?;
@@ -161,16 +165,30 @@ async fn jobs_run_in_their_tenant_and_fail_without_one(app: Application) {
     provision(&app, &slug).await;
     let record = find_by_slug(&slug.parse().unwrap()).await.unwrap().unwrap();
 
-    let inside = with_tenant(&record, async { WhoAmI { expected: slug.clone() }.dispatch().await })
+    let correlation = erp_kernel::CorrelationId::new();
+    laravel::context::add("correlation_id", correlation);
+    let inside = with_tenant(&record, async {
+        WhoAmI {
+            correlation: correlation.to_string(),
+            expected: slug.clone(),
+        }
+        .dispatch()
         .await
-        .unwrap();
+    })
+    .await
+    .unwrap();
     assert!(inside.is_ok(), "job inside the tenant scope: {inside:?}");
 
     assert!(
         erp_tenancy::contracts::current_tenant().is_none(),
         "with_tenant must restore the context"
     );
-    let outside = WhoAmI { expected: slug.clone() }.dispatch().await;
+    let outside = WhoAmI {
+        correlation: correlation.to_string(),
+        expected: slug.clone(),
+    }
+    .dispatch()
+    .await;
     assert!(outside.is_err(), "a job without a tenant must fail");
 
     drop(app);
@@ -607,7 +625,38 @@ async fn verified_delegator_can_only_grant_permitted_roles(app: Application) -> 
         } else {
             response.assert_redirect_to("/workspace/home");
         }
+        let request_id = uuid::Uuid::parse_str(response.header("x-correlation-id").unwrap()).unwrap();
         let user = target.id;
+        let actor_id = actor.id;
+        if role == "manager" {
+            assert_eq!(
+                db::query!(
+                    tenant,
+                    "SELECT count(*) FROM audit_events WHERE event_type='security.access_denied'
+                AND actor_user_id={actor_id} AND correlation_id={request_id}"
+                )
+                .scalar::<i64>()
+                .await?,
+                Some(1)
+            );
+        }
+        let event = if action == "grant" {
+            "iam.role.assigned"
+        } else {
+            "iam.role.unassigned"
+        };
+        assert_eq!(
+            db::query!(
+                tenant,
+                "SELECT count(*) FROM audit_events WHERE correlation_id={request_id}
+            AND actor_user_id={actor_id} AND subject_id={user}::bigint::text AND event_type={event}
+            AND company_id={company}::text::uuid AND tenant_id IS NOT NULL
+            AND coalesce(before_state,after_state)->>'role'='reader'"
+            )
+            .scalar::<i64>()
+            .await?,
+            Some(i64::from(role == "reader"))
+        );
         assert_eq!(
             db::query!(tenant, "SELECT count(*) FROM iam_role_assignments WHERE user_id={user}")
                 .scalar::<i64>()
@@ -617,4 +666,40 @@ async fn verified_delegator_can_only_grant_permitted_roles(app: Application) -> 
     }
     drop_tenant_database(&slug).await;
     Ok(())
+}
+
+#[laravel::test]
+async fn audit_failure_rolls_back_role_and_duplicate_grants_are_quiet(app: Application) -> laravel::Result<()> {
+    use erp_authorization::contracts::{Role, operator_change};
+    let slug = unique_slug();
+    provision(&app, &slug).await;
+    let record = find_by_slug(&slug.parse().unwrap()).await?.unwrap();
+    let result = with_tenant(&record, async {
+        erp_organization::contracts::create_company("A", "Alpha", "UTC", "USD").await?;
+        for _ in 0..2 {
+            operator_change("A", None, 12, Role::Reader, true).await?;
+        }
+        let tenant = record.id.as_uuid();
+        assert_eq!(
+            db::query!("SELECT count(*) FROM audit_events WHERE tenant_id={tenant} AND event_type='iam.role.assigned'")
+                .scalar::<i64>()
+                .await?,
+            Some(1)
+        );
+        db::query!("ALTER TABLE audit_events ADD CONSTRAINT fail_test CHECK(event_type<>'iam.role.unassigned')")
+            .statement()
+            .await?;
+        assert!(operator_change("A", None, 12, Role::Reader, false).await.is_err());
+        assert_eq!(
+            db::query!("SELECT count(*) FROM iam_role_assignments")
+                .scalar::<i64>()
+                .await?,
+            Some(1)
+        );
+        assert!(db::query!("DELETE FROM audit_events").delete().await.is_err());
+        Ok::<(), laravel::Error>(())
+    })
+    .await?;
+    drop_tenant_database(&slug).await;
+    result
 }

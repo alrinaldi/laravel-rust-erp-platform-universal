@@ -13,6 +13,9 @@ license = "AGPL-3.0-or-later"
 publish = false
 
 [workspace.dependencies]
+erp-audit-store = { path = "crates/erp-audit-store" }
+erp-audit = { path = "modules/audit" }
+erp-platform-audit = { path = "modules/platform-audit" }
 erp-kernel = { path = "crates/erp-kernel" }
 erp-tenancy = { path = "modules/tenancy" }
 erp-authorization = { path = "modules/authorization" }
@@ -60,6 +63,8 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+erp-audit.workspace = true
+erp-platform-audit.workspace = true
 erp-kernel.workspace = true
 erp-tenancy.workspace = true
 erp-identity.workspace = true
@@ -75,6 +80,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+erp-audit-store.workspace = true
 totp-rs = "5.7.2"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.

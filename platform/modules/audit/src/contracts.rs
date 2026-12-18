@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+use erp_audit_store::{Record, Stream};
+use laravel::{context, db::Transaction};
+use serde_json::json;
+use uuid::Uuid;
+
+pub const CATALOGUE: &[&str] = &[
+    "iam.role.created",
+    "iam.role.changed",
+    "iam.role.assigned",
+    "iam.role.unassigned",
+    "iam.scope.changed",
+    "org.company.created",
+    "org.company.changed",
+    "org.unit.created",
+    "org.unit.changed",
+    "cfg.setting.changed",
+    "security.access_denied",
+];
+
+pub enum Event<'a> {
+    Role {
+        actor: Option<u64>,
+        target: u64,
+        role: &'a str,
+        site: Option<Uuid>,
+        grant: bool,
+    },
+    Company {
+        code: &'a str,
+        timezone: &'a str,
+        currency: &'a str,
+    },
+    Unit {
+        id: Uuid,
+        code: &'a str,
+        name: &'a str,
+        previous: Option<String>,
+    },
+}
+
+pub async fn write(tx: &mut Transaction<'_>, company: Uuid, event: Event<'_>) -> laravel::Result<()> {
+    let tenant = context::get::<Uuid>("tenant_id").ok_or_else(|| laravel::abort(403))?;
+    let mut row = Record {
+        actor: None,
+        tenant: Some(tenant),
+        company: Some(company),
+        event: "",
+        subject: "",
+        id: None,
+        before: None,
+        after: None,
+    };
+    match event {
+        Event::Role {
+            actor,
+            target,
+            role,
+            site,
+            grant,
+        } => {
+            row.actor = actor;
+            row.subject = "user";
+            row.id = Some(target.to_string());
+            let state = json!({"role":role,"site_id":site});
+            if grant {
+                row.event = "iam.role.assigned";
+                row.after = Some(state);
+            } else {
+                row.event = "iam.role.unassigned";
+                row.before = Some(state);
+            }
+        }
+        Event::Company {
+            code,
+            timezone,
+            currency,
+        } => {
+            row.event = "org.company.created";
+            row.subject = "company";
+            row.id = Some(company.to_string());
+            row.after = Some(json!({"code":code,"timezone":timezone,"currency":currency}));
+        }
+        Event::Unit {
+            id,
+            code,
+            name,
+            previous,
+        } => {
+            row.event = if previous.is_some() {
+                "org.unit.changed"
+            } else {
+                "org.unit.created"
+            };
+            row.subject = "unit";
+            row.id = Some(id.to_string());
+            row.before = previous.map(|old| json!({"code":code,"name":old}));
+            row.after = Some(json!({"code":code,"name":name}));
+        }
+    }
+    if !CATALOGUE.contains(&row.event) {
+        return Err(laravel::Error::msg("audit.unknown_event"));
+    }
+    Stream::Tenant.append(tx, row).await
+}
+
+/// Sample company probes by server-generated request ID. Retain all denied role changes.
+pub async fn denied(actor: u64, company: Option<Uuid>) -> laravel::Result<()> {
+    let tenant = context::get::<Uuid>("tenant_id").ok_or_else(|| laravel::abort(403))?;
+    if company.is_none() && erp_audit_store::correlation().as_uuid().as_bytes()[15] >= 16 {
+        return Ok(());
+    }
+    let row = Record {
+        actor: Some(actor),
+        tenant: Some(tenant),
+        company,
+        event: "security.access_denied",
+        subject: "permission",
+        id: Some(
+            if company.is_some() {
+                "iam.roles.assign"
+            } else {
+                "organization.units.read"
+            }
+            .into(),
+        ),
+        before: None,
+        after: None,
+    };
+    laravel::db::transaction(async |tx| Stream::Tenant.append(tx, row).await).await
+}

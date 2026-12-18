@@ -198,15 +198,15 @@ async fn persist(
             return Err(laravel::abort(403));
         }
         let role = role.code();
-        if grant {
+        let changed = if grant {
             let id = Uuid::now_v7();
             db::query!(
                 tx,
                 "INSERT INTO iam_role_assignments(id,company_id,site_id,user_id,role)
                 VALUES({id},{company},{site},{target},{role}) ON CONFLICT(user_id,company_id,site_id,role) DO NOTHING"
             )
-            .statement()
-            .await?;
+            .update()
+            .await?
         } else {
             db::query!(
                 tx,
@@ -214,6 +214,20 @@ async fn persist(
                 AND site_id IS NOT DISTINCT FROM {site} AND user_id={target} AND role={role}"
             )
             .delete()
+            .await?
+        };
+        if changed > 0 {
+            erp_audit::contracts::write(
+                tx,
+                company,
+                erp_audit::contracts::Event::Role {
+                    actor: actor.map(|a| a.user),
+                    target,
+                    role,
+                    site,
+                    grant,
+                },
+            )
             .await?;
         }
         Ok(())

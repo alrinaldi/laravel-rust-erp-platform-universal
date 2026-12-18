@@ -2,7 +2,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, inertia, model};
 
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::http::middleware::{HandleInertiaRequests, correlate};
 use crate::models::User;
 use crate::routes;
 
@@ -13,6 +13,8 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         // Module providers, in dependency order (docs/CONTEXT_MAP.md). Each calls `discover`.
         .with_providers(|providers| {
+            providers.add(erp_platform_audit::PlatformAuditServiceProvider);
+            providers.add(erp_audit::AuditServiceProvider);
             providers.add(erp_tenancy::TenancyServiceProvider);
             providers.add(erp_organization::OrganizationServiceProvider);
             providers.add(erp_authorization::AuthorizationServiceProvider);
@@ -31,9 +33,9 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            middleware.append(correlate);
             middleware.web(|web| {
-                web.append(inertia::middleware(HandleInertiaRequests))
-                    .append(example_middleware);
+                web.append(inertia::middleware(HandleInertiaRequests));
             });
         })
 }
@@ -47,6 +49,7 @@ pub fn create() -> Application {
 fn tenant_migrations() -> Vec<laravel::db::Migrations> {
     vec![
         erp_organization::tenant_migrations(),
+        erp_audit::tenant_migrations(),
         erp_authorization::tenant_migrations(),
     ]
 }

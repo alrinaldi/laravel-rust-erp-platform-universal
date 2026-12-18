@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+erp-platform-audit.workspace = true
 erp-kernel.workspace = true
 laravel-rust.workspace = true
 # Migrator for the tenant migration set is only public in the internal crate (spike F2).

@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+erp-audit.workspace = true
 # Allowed module dependencies are listed in module-deps.toml and checked in CI.
 erp-kernel.workspace = true
 laravel-rust.workspace = true

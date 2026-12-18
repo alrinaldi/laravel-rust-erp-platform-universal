@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use crate::secrets::{digest, random};
 use crate::{contracts::DATABASE, user::User};
+use erp_platform_audit::contracts::Event as Audit;
 use laravel::{crypt, db};
 use serde::{Deserialize, Serialize};
 use totp_rs::{Algorithm, Secret, TOTP};
@@ -128,6 +129,7 @@ async fn enroll(challenge: &Challenge, key: &str, codes: &[String], step: i64) -
             .statement()
             .await?;
         }
+        Audit::Enrolled(user).write(tx).await?;
         Ok(Some(factor))
     })
     .await
