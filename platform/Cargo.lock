@@ -1417,6 +1417,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-masterdata"
+version = "0.1.0"
+dependencies = [
+ "erp-kernel",
+ "laravel-rust",
+ "serde",
+]
+
+[[package]]
 name = "erp-organization"
 version = "0.1.0"
 dependencies = [
@@ -1439,6 +1448,7 @@ dependencies = [
  "erp-identity",
  "erp-kernel",
  "erp-localization",
+ "erp-masterdata",
  "erp-organization",
  "erp-platform-audit",
  "erp-tenancy",

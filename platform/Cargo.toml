@@ -14,6 +14,7 @@ publish = false
 
 [workspace.dependencies]
 erp-configuration = { path = "modules/configuration" }
+erp-masterdata = { path = "modules/masterdata" }
 erp-localization = { path = "modules/localization" }
 erp-currency = { path = "modules/currency" }
 erp-audit-store = { path = "crates/erp-audit-store" }
@@ -67,6 +68,7 @@ workspace = true
 
 [dependencies]
 erp-configuration.workspace = true
+erp-masterdata.workspace = true
 erp-localization.workspace = true
 erp-currency.workspace = true
 erp-audit.workspace = true

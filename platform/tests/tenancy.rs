@@ -992,3 +992,59 @@ async fn tenant_cache_keys_and_file_paths_fail_closed(app: Application) {
     assert_ne!(scopes[0].0, scopes[1].0);
     assert_ne!(scopes[0].1, scopes[1].1);
 }
+
+/// M2. Unit definitions are shared by companies in a tenant, never across tenants.
+#[laravel::test]
+async fn masterdata_units_resolve_only_in_the_active_catalog(app: Application) -> laravel::Result<()> {
+    use erp_masterdata::contracts;
+    assert!(contracts::units().await.is_err());
+    let (a, b) = (unique_slug(), unique_slug());
+    eprintln!("unit test databases erp_t_{a} erp_t_{b}");
+    for slug in [&a, &b] {
+        provision(&app, slug).await;
+        app.command(&format!("masterdata:units {slug}"))
+            .await
+            .assert_successful()
+            .assert_output_contains(r#""code":"KG""#);
+    }
+    for (input, output) in [
+        ("1.25 KG G", r#"{"value":"1250","uom":"G"}"#),
+        ("1 MM M", r#"{"value":"0.001","uom":"M"}"#),
+        ("0.001 L ML", r#"{"value":"1","uom":"ML"}"#),
+        ("3 PCS PCS", r#"{"value":"3","uom":"PCS"}"#),
+    ] {
+        app.command(&format!("masterdata:convert {a} {input}"))
+            .await
+            .assert_successful()
+            .assert_output_contains(output);
+    }
+    for invalid in [
+        "1 KG L",
+        "1 BOX BOX",
+        "1 kg G",
+        "NaN G KG",
+        "0.000001 MG KG",
+        "1000000000 KG G",
+    ] {
+        app.command(&format!("masterdata:convert {a} {invalid}"))
+            .await
+            .assert_failed();
+    }
+    let tenant = db::connection(&format!("tenant_{a}"))?;
+    db::query!(
+        tenant,
+        "INSERT INTO md_uoms(code,dimension,power10) VALUES ('DM','length',-1)"
+    )
+    .statement()
+    .await?;
+    app.command(&format!("masterdata:convert {a} 1 M DM"))
+        .await
+        .assert_successful()
+        .assert_output_contains(r#""value":"10""#);
+    app.command(&format!("masterdata:convert {b} 1 M DM"))
+        .await
+        .assert_failed();
+    drop_tenant_database(&a).await;
+    drop_tenant_database(&b).await;
+    Ok(())
+}
