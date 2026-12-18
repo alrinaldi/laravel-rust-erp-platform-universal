@@ -14,3 +14,4 @@ workspace = true
 laravel-rust.workspace = true
 serde.workspace = true
 erp-kernel.workspace = true
+uuid.workspace = true

@@ -8,3 +8,4 @@ impl ServiceProvider for MasterDataServiceProvider {
     }
 }
 laravel::db::migrations!(pub fn tenant_migrations = "migrations");
+mod items;

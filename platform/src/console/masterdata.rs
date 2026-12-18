@@ -33,3 +33,36 @@ async fn convert(
     })
     .await
 }
+
+/// Create one company item. Retry with the same UUID and identical fields.
+#[command("masterdata:create-item")]
+async fn create_item(
+    slug: String,
+    company: String,
+    code: String,
+    name: String,
+    unit: String,
+    key: String,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let unit = unit.parse().map_err(|_| laravel::abort(422))?;
+    let key = key.parse().map_err(|_| laravel::abort(422))?;
+    scoped(slug, async {
+        let company = erp_organization::contracts::company_id(&company).await?;
+        let id = crate::items::create(company, &code, &name, unit, key).await?;
+        console.line(id.to_string());
+        Ok(())
+    })
+    .await
+}
+
+/// Inspect one item by company and code.
+#[command("masterdata:item")]
+async fn item(slug: String, company: String, code: String, console: &mut Console) -> laravel::Result<()> {
+    scoped(slug, async {
+        let company = erp_organization::contracts::company_id(&company).await?;
+        console.line(serde_json::to_string(&contracts::item(company, &code).await?)?);
+        Ok(())
+    })
+    .await
+}

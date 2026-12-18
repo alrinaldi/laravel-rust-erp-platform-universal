@@ -1,0 +1,21 @@
+# Transactional outbox
+
+The tenant database stores immutable company events in `int_outbox_events`. Pass the caller's transaction, authorized company and server correlation ID to `erp_integration::contracts::append`. The tenant UUID comes from the active context. A failed append aborts the originating command.
+
+The envelope contains UUIDv7 event ID, tenant ID, company ID, correlation ID, UTC instant, event type, schema version and an object payload limited to 16 KiB in PostgreSQL's JSONB text representation. Provision the unprivileged role `erp_app` before migration for the explicit SELECT and INSERT grants. A statement trigger rejects UPDATE, DELETE and TRUNCATE.
+
+## md.item.created v1
+
+An initial registration emits one event with the same correlation ID as its audit record. The item ID identifies the resource. The event ID identifies this occurrence.
+
+```json
+{
+  "item_id": "019b1111-0000-7000-8000-000000000002",
+  "code": "COFFEE",
+  "name": "Ground coffee",
+  "base_uom": "KG",
+  "lock_version": 0
+}
+```
+
+This slice persists events only. Delivery, retry state, dead letters and consumer deduplication are pending. Keep any future mutable delivery state separate from the event body.

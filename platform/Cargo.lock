@@ -1399,6 +1399,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-integration"
+version = "0.1.0"
+dependencies = [
+ "erp-kernel",
+ "laravel-rust",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "erp-kernel"
 version = "0.1.0"
 dependencies = [
@@ -1423,6 +1433,7 @@ dependencies = [
  "erp-kernel",
  "laravel-rust",
  "serde",
+ "uuid",
 ]
 
 [[package]]
@@ -1446,6 +1457,7 @@ dependencies = [
  "erp-configuration",
  "erp-currency",
  "erp-identity",
+ "erp-integration",
  "erp-kernel",
  "erp-localization",
  "erp-masterdata",

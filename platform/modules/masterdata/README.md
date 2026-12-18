@@ -25,3 +25,18 @@ The catalog contains no item-specific packaging ratios. A box size needs an item
 ## Verification
 
 Run `cargo test -p erp-masterdata` for signed quantities, reversible conversion, overflow and precision boundaries. Run `cargo test --test tenancy masterdata_units` on disposable PostgreSQL to check the CLI, decimal string serialization, missing scope and isolation between two catalogs.
+
+## Company item catalog
+
+Item ownership is company-specific. Companies can reuse codes and creation keys. The base unit must exist in the tenant catalog. Apply the tenant migrations before running these trusted operator commands.
+
+```sh
+cargo run -- masterdata:create-item demo AC COFFEE "Ground coffee" KG 019b1111-0000-7000-8000-000000000001
+cargo run -- masterdata:item demo AC COFFEE
+```
+
+Supply a fresh non-nil UUID for every creation request. Keep it for retries. The first command returns the item UUID. An identical replay returns the same UUID and emits no extra events. Changing the request while reusing its key or reusing the code with a different key returns a conflict. Codes accept 1–32 uppercase ASCII letters, digits, underscores or hyphens.
+
+The application command commits the item, audit and [integration event](../integration/README.md) together. Consumers can query `erp_masterdata::contracts::item` with an authorized company UUID and exact code in a tenant scope. The public query does not grant access by itself. There is no HTTP write route in this slice.
+
+Run `cargo test --test tenancy item_registration` for company and tenant isolation, retries, conflicts, event contents and rollback on a failed outbox insert.

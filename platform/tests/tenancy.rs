@@ -1048,3 +1048,106 @@ async fn masterdata_units_resolve_only_in_the_active_catalog(app: Application) -
     drop_tenant_database(&b).await;
     Ok(())
 }
+
+#[laravel::test]
+async fn item_registration_is_scoped_replayable_and_atomic(app: Application) -> laravel::Result<()> {
+    let (a, b) = (unique_slug(), unique_slug());
+    eprintln!("item test databases erp_t_{a} erp_t_{b}");
+    for slug in [&a, &b] {
+        provision(&app, slug).await;
+        app.command(&format!("organization:company {slug} HQ Main"))
+            .await
+            .assert_successful();
+    }
+    app.command(&format!("organization:company {a} BR Branch"))
+        .await
+        .assert_successful();
+    let key = uuid::Uuid::now_v7();
+    let other = uuid::Uuid::now_v7();
+    let create = format!("masterdata:create-item {a} HQ SKU_1 Coffee KG {key}");
+    for _ in 0..2 {
+        app.command(&create).await.assert_successful();
+    }
+    for invalid in [
+        format!("HQ SKU_1 Coffee G {key}"),
+        format!("HQ SKU_1 Coffee KG {other}"),
+        format!("HQ SKU_2 Tea KG {key}"),
+        format!("HQ SKU_2 Tea BOX {other}"),
+        format!("HQ bad! Tea PCS {other}"),
+    ] {
+        app.command(&format!("masterdata:create-item {a} {invalid}"))
+            .await
+            .assert_failed();
+    }
+    app.command(&format!("masterdata:item {a} HQ SKU_1"))
+        .await
+        .assert_successful()
+        .assert_output_contains("Coffee");
+    for scope in [format!("{a} BR"), format!("{b} HQ")] {
+        app.command(&format!("masterdata:item {scope} SKU_1"))
+            .await
+            .assert_failed();
+        app.command(&format!("masterdata:create-item {scope} SKU_1 Bottle PCS {key}"))
+            .await
+            .assert_successful();
+        app.command(&format!("masterdata:item {scope} SKU_1"))
+            .await
+            .assert_successful()
+            .assert_output_contains("Bottle");
+    }
+    let conn = db::connection(&format!("tenant_{a}"))?;
+    db::query!(
+        conn,
+        "ALTER TABLE int_outbox_events ADD CONSTRAINT reject_items CHECK (event_type<>'md.item.created') NOT VALID"
+    )
+    .statement()
+    .await?;
+    app.command(&format!("masterdata:create-item {a} HQ SKU_2 Tea KG {other}"))
+        .await
+        .assert_failed();
+    app.command(&format!("masterdata:item {a} HQ SKU_2"))
+        .await
+        .assert_failed();
+    for (slug, count) in [(&a, 2_i64), (&b, 1)] {
+        let conn = db::connection(&format!("tenant_{slug}"))?;
+        let tenant = find_by_slug(&slug.parse().unwrap()).await?.unwrap().id.as_uuid();
+        assert_eq!(
+            db::query!(conn, "SELECT count(*) FROM md_items")
+                .scalar::<i64>()
+                .await?,
+            Some(count)
+        );
+        assert_eq!(
+            db::query!(
+                conn,
+                "SELECT count(*) FROM audit_events WHERE event_type='md.item.created'"
+            )
+            .scalar::<i64>()
+            .await?,
+            Some(count)
+        );
+        assert_eq!(
+            db::query!(conn, "SELECT count(*) FROM int_outbox_events")
+                .scalar::<i64>()
+                .await?,
+            Some(count)
+        );
+        assert_eq!(
+            db::query!(
+                conn,
+                "SELECT count(*) FROM int_outbox_events e
+            JOIN md_items i ON e.company_id=i.company_id AND e.payload->>'item_id'=i.id::text
+            JOIN md_uoms u ON u.id=i.base_uom_id AND e.payload->>'base_uom'=u.code
+            JOIN audit_events a ON a.subject_id=i.id::text AND a.correlation_id=e.correlation_id
+              AND a.company_id=i.company_id AND a.tenant_id=e.tenant_id AND a.event_type=e.event_type
+            WHERE e.schema_version=1 AND e.event_type='md.item.created' AND e.tenant_id={tenant}
+              AND e.payload->>'code'=i.code AND e.payload->>'name'=i.name"
+            )
+            .scalar::<i64>()
+            .await?,
+            Some(count)
+        );
+        drop_tenant_database(slug).await;
+    }
+    Ok(())
+}

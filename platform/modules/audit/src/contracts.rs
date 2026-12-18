@@ -14,11 +14,18 @@ pub const CATALOGUE: &[&str] = &[
     "org.company.changed",
     "org.unit.created",
     "org.unit.changed",
+    "md.item.created",
     "cfg.setting.changed",
     "security.access_denied",
 ];
 
 pub enum Event<'a> {
+    Item {
+        id: Uuid,
+        code: &'a str,
+        name: &'a str,
+        base_uom: &'a str,
+    },
     Role {
         actor: Option<u64>,
         target: u64,
@@ -52,6 +59,17 @@ pub async fn write(tx: &mut Transaction<'_>, company: Uuid, event: Event<'_>) ->
         after: None,
     };
     match event {
+        Event::Item {
+            id,
+            code,
+            name,
+            base_uom,
+        } => {
+            row.event = "md.item.created";
+            row.subject = "item";
+            row.id = Some(id.to_string());
+            row.after = Some(json!({"code":code,"name":name,"base_uom":base_uom}));
+        }
         Event::Role {
             actor,
             target,
