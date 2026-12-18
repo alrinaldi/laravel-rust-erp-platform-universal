@@ -1,6 +1,6 @@
 # M1 verification report
 
-Reviewed 2026-12-18 through `c4cb08f`. Local checks passed. **Exit pending** until the owner pushes the follow-up commits, all three CI jobs pass on the resulting revision and the historical sign-off gap is resolved.
+Verified 2026-12-18. All three [GitHub Actions jobs on `b4ac359`](https://github.com/alrinaldi/laravel-rust-erp-platform-universal/actions/runs/50302666416) passed, including Rust, frontend and security. This is the M1 baseline for M2 development.
 
 ## Repeat the two-tenant demo
 
@@ -41,10 +41,10 @@ Run from `platform/` with the Rust toolchain pinned by the workspace. The fronte
 | `cargo deny check advisories licenses bans sources` | Passed with duplicate dependency warnings |
 | `npm audit --audit-level=high --omit=dev` | 0 reported vulnerabilities |
 
-## Outstanding evidence and risks
+## Follow-up and risks
 
-- [CI on 9eb59ea](https://github.com/alrinaldi/laravel-rust-erp-platform-universal/actions/runs/50301703301) passed Rust and security. Frontend failed at npm test. Reproduced locally with CI=true. Commit `f2e6f7d` excludes the Laravel HMR plugin during Vitest. Confirm the complete hosted job including Chromium on the new revision.
-- Commit `983d1af` lacks a Signed-off-by trailer. Obtain the original contributor's DCO attestation. Published history was left intact.
+- [CI on 9eb59ea](https://github.com/alrinaldi/laravel-rust-erp-platform-universal/actions/runs/50301703301) passed Rust and security. Frontend failed at npm test. Reproduced locally with CI=true. Commit `f2e6f7d` excludes the Laravel HMR plugin during Vitest. The subsequent hosted frontend job passed, including Chromium.
+- Commit `c4fd6fa` records a retrospective DCO sign-off for `983d1aff72a023fc5180436411b94fd1acfffb31` with the same author identity. The original commit remains unchanged. A checker that requires an inline trailer on each historical commit will still flag it.
 - The cache and file helpers construct company-scoped keys inside verified tenant context. Callers must authorize the company before use. Live object storage and uploads remain untested. Posting, uploads, token and webhook controls belong to their respective feature milestones.
 - Validate deployment-specific audit grants and partition maintenance using the [audit runbook](../modules/audit/README.md). The CLI demo uses test databases. Real mail delivery, a fresh Compose launch and a live browser-to-server MFA journey were not verified in this pass.
 - The tenant migration runner still depends on the framework migrator API. The upstream request for a supported additional migration set remains open work.
