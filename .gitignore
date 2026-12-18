@@ -1,0 +1,42 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies and build output
+node_modules/
+vendor/
+dist/
+build/
+target/
+coverage/
+
+# Laravel / Vite
+public/build/
+public/hot
+public/storage
+bootstrap/cache/*.php
+.phpunit.cache/
+.phpunit.result.cache
+
+# Local runtime data
+storage/logs/
+storage/framework/cache/
+*.sqlite
+.DS_Store
+
+# Tool lock files
+skills-lock.json.lock*
+
+# Local-only: agent skills, AI instructions, and blueprint docs (not part of the repo)
+.claude/
+CLAUDE.md
+AGENTS.md
+PACKAGE_CONTENTS.md
+skills-lock.json
+docs/
+adr/
+studio/
+reverse-engineering/
