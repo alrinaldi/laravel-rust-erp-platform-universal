@@ -30,13 +30,6 @@ storage/framework/cache/
 # Tool lock files
 skills-lock.json.lock*
 
-# Local-only: agent skills, AI instructions, and blueprint docs (not part of the repo)
+# Local-only: agent skills (blueprint docs, CLAUDE.md and AGENTS.md ARE tracked)
 .claude/
-CLAUDE.md
-AGENTS.md
-PACKAGE_CONTENTS.md
 skills-lock.json
-docs/
-adr/
-studio/
-reverse-engineering/
