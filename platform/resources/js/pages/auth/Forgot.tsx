@@ -22,17 +22,15 @@ export default function Forgot() {
                                         required
                                         autoComplete="username"
                                         maxLength={254}
-                                        className="mt-2 block w-full rounded-md border border-slate-400 bg-white p-3"
+                                        className="mt-2 block w-full rounded-md border border-blue-line bg-white p-3"
                                     />
                                 </label>
                                 {hasErrors && (
-                                    <p role="alert" className="text-red-800">
-                                        {id ? 'Periksa alamat email.' : 'Check your email address.'}
-                                    </p>
+                                    <p role="alert">{id ? 'Periksa alamat email.' : 'Check your email address.'}</p>
                                 )}
                                 <button
                                     disabled={processing}
-                                    className="w-full rounded-md bg-[#08665f] py-3 font-semibold text-white hover:bg-teal-900"
+                                    className="w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                 >
                                     {id ? 'Kirim kode' : 'Send code'}
                                 </button>

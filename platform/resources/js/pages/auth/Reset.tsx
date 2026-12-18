@@ -1,7 +1,7 @@
 import { Form, Link } from '@inertiajs/react';
 import Identity from '../../layouts/Identity';
 
-const field = 'mt-2 block w-full rounded-md border border-slate-400 bg-white p-3';
+const field = 'mt-2 block w-full rounded-md border border-blue-line bg-white p-3';
 export default function Reset() {
     return (
         <Identity title={['Atur kata sandi', 'Set password']}>
@@ -70,7 +70,7 @@ export default function Reset() {
                                     />
                                 </label>
                                 {hasErrors && (
-                                    <p role="alert" className="text-red-800">
+                                    <p role="alert">
                                         {id
                                             ? 'Periksa email, kode terbaru, dan kedua isian kata sandi.'
                                             : 'Check your email, latest code and both password fields.'}
@@ -78,7 +78,7 @@ export default function Reset() {
                                 )}
                                 <button
                                     disabled={processing}
-                                    className="w-full rounded-md bg-[#08665f] py-3 font-semibold text-white hover:bg-teal-900"
+                                    className="w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                 >
                                     {id ? 'Simpan kata sandi' : 'Save password'}
                                 </button>

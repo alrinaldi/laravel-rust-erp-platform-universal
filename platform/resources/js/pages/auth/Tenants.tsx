@@ -28,11 +28,11 @@ export default function Tenants({ tenants, current, verified }: Props) {
                                     <button
                                         disabled={processing}
                                         aria-current={current === slug}
-                                        className="flex w-full items-center justify-between gap-4 border-t border-slate-300 px-2 py-4 text-left hover:bg-white aria-current:bg-teal-100"
+                                        className="flex w-full items-center justify-between gap-4 border-t border-blue-200 px-2 py-4 text-left hover:bg-white aria-current:bg-blue-100 aria-current:text-cobalt-dark"
                                     >
                                         <span className="min-w-0 wrap-anywhere font-semibold">
                                             {name}
-                                            <span className="block text-sm font-normal text-slate-600">{slug}</span>
+                                            <span className="block text-sm font-normal text-blue-900">{slug}</span>
                                         </span>
                                         <span className="text-sm">
                                             {processing
@@ -55,7 +55,7 @@ export default function Tenants({ tenants, current, verified }: Props) {
                             {({ processing }) => (
                                 <button
                                     disabled={processing}
-                                    className="mt-5 w-full rounded-md bg-[#08665f] py-3 font-semibold text-white hover:bg-teal-900"
+                                    className="mt-5 w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                 >
                                     {id ? 'Buka ruang kerja' : 'Open workspace'}
                                 </button>

@@ -64,11 +64,11 @@ export default function Mfa({ enrolling }: { enrolling: boolean }) {
                                             inputMode={enrolling ? 'numeric' : 'text'}
                                             required
                                             maxLength={enrolling ? 6 : 32}
-                                            className="mt-2 block w-full rounded-md border border-slate-400 bg-white p-3"
+                                            className="mt-2 block w-full rounded-md border border-blue-line bg-white p-3"
                                         />
                                     </label>
                                     {hasErrors && (
-                                        <p role="alert" className="text-red-800">
+                                        <p role="alert">
                                             {id
                                                 ? 'Kode tidak valid atau sudah dipakai. Coba kode baru.'
                                                 : 'Invalid or used code. Try a new code.'}
@@ -76,7 +76,7 @@ export default function Mfa({ enrolling }: { enrolling: boolean }) {
                                     )}
                                     <button
                                         disabled={processing}
-                                        className="w-full rounded-md bg-[#08665f] py-3 font-semibold text-white hover:bg-teal-900"
+                                        className="w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                     >
                                         {processing ? (id ? 'Memeriksa…' : 'Checking…') : id ? 'Verifikasi' : 'Verify'}
                                     </button>

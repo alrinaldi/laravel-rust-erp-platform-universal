@@ -24,7 +24,7 @@ export default function Enter({ name }: { name: string }) {
                                             ? 'Konfirmasi email akun dalam 60 detik.'
                                             : 'Confirm your account email within 60 seconds.'}
                                         <input
-                                            className="mt-2 block w-full rounded-md border border-slate-400 bg-white p-3"
+                                            className="mt-2 block w-full rounded-md border border-blue-line bg-white p-3"
                                             name="email"
                                             type="email"
                                             required
@@ -37,7 +37,7 @@ export default function Enter({ name }: { name: string }) {
                                     )}
                                     <button
                                         disabled={processing}
-                                        className="w-full rounded-md bg-[#08665f] py-3 font-semibold text-white"
+                                        className="w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                     >
                                         {id ? 'Lanjutkan' : 'Continue'}
                                     </button>

@@ -38,8 +38,8 @@ export default function Error({ error }: Props) {
         );
     }
     return (
-        <main className="flex min-h-screen items-center justify-center gap-4 bg-white p-6 text-slate-700">
-            <span className="border-r border-slate-300 pr-4 font-medium">{error.status}</span>
+        <main className="flex min-h-screen items-center justify-center gap-4 bg-white p-6 text-navy">
+            <span className="border-r border-blue-200 pr-4 font-medium">{error.status}</span>
             <p className="text-sm">{error.message}</p>
         </main>
     );

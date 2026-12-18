@@ -1,7 +1,7 @@
 import { Form, Link } from '@inertiajs/react';
 import Identity from '../../layouts/Identity';
 
-const field = 'mt-2 block w-full rounded-md border border-slate-400 bg-white px-3 py-3 font-normal';
+const field = 'mt-2 block w-full rounded-md border border-blue-line bg-white px-3 py-3 font-normal';
 
 export default function Login({ status }: { status?: string }) {
     return (
@@ -37,18 +37,18 @@ export default function Login({ status }: { status?: string }) {
                                 />
                             </label>
                             <label className="flex items-center gap-3 text-sm">
-                                <input type="checkbox" name="enroll" value="true" className="size-4 accent-teal-800" />
+                                <input type="checkbox" name="enroll" value="true" className="size-4 accent-cobalt" />
                                 {id ? 'Siapkan verifikasi dua langkah' : 'Set up two-step verification'}
                             </label>
                             {hasErrors && (
-                                <p role="alert" className="text-red-800">
+                                <p role="alert">
                                     {id
                                         ? 'Gagal masuk. Periksa email dan kata sandi atau hubungi admin.'
                                         : 'Sign-in failed. Check your email and password or contact your administrator.'}
                                 </p>
                             )}
                             <button
-                                className="w-full rounded-md bg-[#08665f] py-3 font-semibold text-white hover:bg-teal-900"
+                                className="w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                 disabled={processing}
                             >
                                 {processing ? (id ? 'Memeriksa…' : 'Checking…') : id ? 'Masuk' : 'Sign in'}

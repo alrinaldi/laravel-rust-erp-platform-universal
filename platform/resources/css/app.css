@@ -7,8 +7,32 @@
 @source not '../../target';
 
 @theme {
+    --color-navy: #102d62;
+    --color-cobalt: #1756d7;
+    --color-cobalt-dark: #103fab;
+    --color-ice: #eff5ff;
+    --color-blue-line: #718cb7;
+
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+}
+
+@layer components {
+    .identity button {
+        @apply cursor-pointer disabled:cursor-wait disabled:opacity-60;
+    }
+
+    .identity :focus-visible {
+        @apply outline-3 outline-offset-4 outline-cobalt;
+    }
+
+    .identity section .underline {
+        @apply text-cobalt-dark hover:text-navy;
+    }
+
+    .identity [role='alert'] {
+        @apply border-l-4 border-cobalt bg-blue-100 p-3 font-medium;
+    }
 }
