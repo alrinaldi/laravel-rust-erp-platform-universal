@@ -14,6 +14,7 @@ pub fn configure() -> ApplicationBuilder {
         // Module providers, in dependency order (docs/CONTEXT_MAP.md). Each calls `discover`.
         .with_providers(|providers| {
             providers.add(erp_tenancy::TenancyServiceProvider);
+            providers.add(erp_organization::OrganizationServiceProvider);
             providers.add(erp_identity::IdentityServiceProvider);
         })
         .with_migrations(migrations())
@@ -43,5 +44,5 @@ pub fn create() -> Application {
 /// Every tenant module's migration set, run on each tenant database by `tenants:migrate`
 /// (Tenancy adds its own). Add a module here when it is created (tools/new-module.sh).
 fn tenant_migrations() -> Vec<laravel::db::Migrations> {
-    Vec::new()
+    vec![erp_organization::tenant_migrations()]
 }

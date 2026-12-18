@@ -1354,11 +1354,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-organization"
+version = "0.1.0"
+dependencies = [
+ "erp-kernel",
+ "laravel-rust",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "erp-platform"
 version = "0.1.0"
 dependencies = [
  "erp-identity",
  "erp-kernel",
+ "erp-organization",
  "erp-tenancy",
  "laravel-rust",
  "mimalloc",

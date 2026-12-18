@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 erp-kernel = { path = "crates/erp-kernel" }
 erp-tenancy = { path = "modules/tenancy" }
+erp-organization = { path = "modules/organization" }
 erp-identity = { path = "modules/identity" }
 # Laravel Rust is pre-1.0: exact pins, upgraded deliberately (ADR-015).
 laravel-rust = { version = "=0.4.0", features = ["database-postgres", "redis", "sqs"] }
@@ -61,6 +62,8 @@ workspace = true
 erp-kernel.workspace = true
 erp-tenancy.workspace = true
 erp-identity.workspace = true
+erp-organization.workspace = true
+uuid.workspace = true
 laravel-rust.workspace = true
 mimalloc = "0.1"
 serde.workspace = true
@@ -71,7 +74,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 totp-rs = "5.7.2"
-uuid.workspace = true
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

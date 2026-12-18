@@ -27,13 +27,12 @@ pub(crate) fn routes(route: &mut Router) {
         .group(|route| {
             route.get("/enter", entry);
             route.post("/enter", exchange);
-            route.get("/home", show);
             route.post("/logout", destroy);
         });
 }
 
 #[middleware]
-async fn bound_host(request: Request, next: Next) -> Response {
+pub async fn bound_host(request: Request, next: Next) -> Response {
     let Ok(session) = request.session() else {
         return laravel::abort(401).into_response();
     };
@@ -204,11 +203,17 @@ async fn exchange(auth: Auth<User>, session: Session, input: ValidRequest<Ticket
     Ok(Redirect::to("/workspace/home"))
 }
 
-async fn show(auth: Auth<User>, session: Session, request: Request) -> laravel::Result<Page> {
-    let record = target(&request).await?;
+pub struct Workspace {
+    pub user_id: u64,
+    pub name: String,
+    pub selector: String,
+}
+
+pub async fn authorize_workspace(auth: Auth<User>, session: &Session, request: &Request) -> laravel::Result<Workspace> {
+    let record = target(request).await?;
     let tenant = record.id.as_uuid();
     let host = request.host();
-    let (user, choices) = http::available(auth, &session).await?;
+    let (user, choices) = http::available(auth, session).await?;
     if session.get::<Uuid>("selected_tenant") != Some(tenant) || !choices.iter().any(|c| c.id == tenant) {
         return Err(laravel::abort(403));
     }
@@ -234,7 +239,11 @@ async fn show(auth: Auth<User>, session: Session, request: Request) -> laravel::
         .join("/auth/tenants")
         .map_err(|_| laravel::abort(503))?
         .to_string();
-    Ok(inertia::render("auth/Workspace", props! {name,selector}).encrypt_history(true))
+    Ok(Workspace {
+        user_id: uid,
+        name,
+        selector,
+    })
 }
 
 async fn destroy(auth: Auth<User>, session: Session) -> laravel::Result<inertia::HttpResponse> {

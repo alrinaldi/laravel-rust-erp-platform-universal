@@ -7,4 +7,6 @@ pub const MODULE: &str = "identity";
 
 /// Which database this module's tables live in.
 pub const DATABASE: &str = "landlord";
+pub use crate::console::account;
 pub use crate::user::{User, UserFactory};
+pub use crate::workspace::{Workspace, authorize_workspace, bound_host};

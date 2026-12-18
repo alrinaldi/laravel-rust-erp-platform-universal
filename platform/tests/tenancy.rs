@@ -25,7 +25,11 @@ async fn provision(app: &Application, slug: &str) {
 
 /// Tenant databases live outside the test transaction, so drop them explicitly.
 async fn drop_tenant_database(slug: &str) {
-    let url = std::env::var("TENANCY_ADMIN_DATABASE_URL").expect("TENANCY_ADMIN_DATABASE_URL");
+    let url = laravel::config()
+        .section::<erp_tenancy::TenancyConfig>()
+        .admin_database_url
+        .clone()
+        .expect("TENANCY_ADMIN_DATABASE_URL");
     let admin = db::manager()
         .connect(ConnectionConfig::new(url))
         .expect("admin connection");
@@ -278,7 +282,61 @@ async fn workspace_tickets_and_cookies_are_scoped_to_one_host(app: Application) 
         .assert_inertia()
         .component("auth/Workspace")
         .missing("permissions")
-        .missing("companies");
+        .has_count("companies", 0);
+    // SEC-12. Only explicit grants can be selected, even with a known company UUID.
+    for action in [
+        "company AC Acme Asia/Jakarta IDR".to_string(),
+        "company BC Beta UTC USD".to_string(),
+        "unit AC HQ Jakarta site".to_string(),
+        "unit AC WH Stock warehouse --parent HQ".to_string(),
+        "unit BC HQ Secret site".to_string(),
+        format!("access AC {email} grant"),
+    ] {
+        let (command, args) = action.split_once(' ').unwrap();
+        app.command(&format!("organization:{command} {a} {args}"))
+            .await
+            .assert_successful();
+    }
+    let tenant = db::connection(&format!("tenant_{a}"))?;
+    let ids = db::query!(tenant, "SELECT id FROM org_companies ORDER BY code")
+        .select()
+        .await?;
+    let ac = ids[0].try_get::<uuid::Uuid>("id")?.to_string();
+    let bc = ids[1].try_get::<uuid::Uuid>("id")?.to_string();
+    app.post("/workspace/company")
+        .header("host", &host)
+        .with_cookies_from(&workspace)
+        .form([("company", &bc)])
+        .await
+        .assert_status(404);
+    let chosen = app
+        .post("/workspace/company")
+        .header("host", &host)
+        .with_cookies_from(&workspace)
+        .form([("company", &ac)])
+        .await;
+    chosen.assert_redirect_to("/workspace/home");
+    app.get("/workspace/home")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .await
+        .assert_inertia()
+        .has_count("companies", 1)
+        .equals("current", &ac)
+        .has_count("units", 2)
+        .equals("units.0.name", "Jakarta")
+        .equals("units.1.depth", 1);
+    app.command(&format!("organization:access {a} AC {email} revoke"))
+        .await
+        .assert_successful();
+    app.get("/workspace/home")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .await
+        .assert_inertia()
+        .has_count("companies", 0)
+        .has_count("units", 0)
+        .equals("current", json!(null));
     app.get("/workspace/home")
         .header("host", &other)
         .with_cookies_from(&workspace)
@@ -326,4 +384,46 @@ async fn workspace_tickets_and_cookies_are_scoped_to_one_host(app: Application) 
     drop_tenant_database(&a).await;
     drop_tenant_database(&b).await;
     Ok(())
+}
+
+/// SEC-14. Test the database constraint independently from command validation.
+#[laravel::test]
+async fn company_tree_enforces_parent_scope_and_version(app: Application) -> laravel::Result<()> {
+    let slug = unique_slug();
+    provision(&app, &slug).await;
+    let record = find_by_slug(&slug.parse().unwrap()).await?.unwrap();
+    let result = with_tenant(&record, async {
+        use erp_organization::contracts as org;
+        assert!(org::create_company("A", "Alpha", "Invalid/Zone", "IDR").await.is_err());
+        org::create_company("A", "Alpha", "Asia/Jakarta", "IDR").await?;
+        org::create_company("B", "Beta", "UTC", "USD").await?;
+        org::create_unit("A", "HQ", "Main", "business_unit", None).await?;
+        assert!(
+            org::create_unit("B", "HR", "People", "department", Some("HQ".into()))
+                .await
+                .is_err()
+        );
+        let error = db::query!(
+            "INSERT INTO org_units(company_id,parent_id,code,name,kind)
+            SELECT c.id,u.id,'HR','People','department' FROM org_companies c CROSS JOIN org_units u
+            WHERE c.code='B' AND u.code='HQ'"
+        )
+        .statement()
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("fk_org_units__parent"), "{error}");
+        org::rename_unit("A", "HQ", "New", 0).await?;
+        assert!(org::rename_unit("A", "HQ", "Stale", 0).await.is_err());
+        assert_eq!(
+            db::query!("SELECT name FROM org_units")
+                .scalar::<String>()
+                .await?
+                .as_deref(),
+            Some("New")
+        );
+        Ok::<(), laravel::Error>(())
+    })
+    .await?;
+    drop_tenant_database(&slug).await;
+    result
 }

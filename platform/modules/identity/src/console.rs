@@ -48,7 +48,7 @@ async fn invite(email: String, #[arg(long)] name: String, console: &mut Console)
     Ok(())
 }
 
-async fn account(email: &str) -> laravel::Result<u64> {
+pub async fn account(email: &str) -> laravel::Result<u64> {
     let db = db::connection(DATABASE)?;
     let email = email.trim().to_lowercase();
     db::query!(db, "SELECT id FROM users WHERE email={email}")
