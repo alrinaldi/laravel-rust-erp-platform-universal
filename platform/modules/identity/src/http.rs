@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-use crate::{membership, user::User};
+use crate::{
+    membership,
+    mfa::{self, Action, Challenge},
+    user::User,
+};
 use laravel::auth::Auth;
 use laravel::hash::Password;
 use laravel::http::{Next, middleware};
@@ -14,6 +18,8 @@ pub(crate) fn routes(route: &mut Router) {
     route.prefix("/auth").middleware(landlord_host).group(|route| {
         route.get("/login", login);
         route.post("/login", store);
+        route.get("/mfa", challenge);
+        route.post("/mfa", verify);
         route.post("/logout", destroy);
         route.get("/tenants", index);
         route.post("/tenants", select);
@@ -30,7 +36,9 @@ async fn landlord_host(request: Request, next: Next) -> Response {
     {
         return laravel::abort(404).into_response();
     }
-    next.run(request).await
+    next.run(request)
+        .await
+        .with_header("cache-control", "private, no-store")
 }
 
 #[laravel::auth::page(login)]
@@ -46,6 +54,7 @@ struct Login {
     email: String,
     #[validate(required)]
     password: Password,
+    enroll: Option<bool>,
 }
 
 async fn store(auth: Auth<User>, session: Session, input: ValidRequest<Login>) -> laravel::Result<Redirect> {
@@ -60,15 +69,63 @@ async fn store(auth: Auth<User>, session: Session, input: ValidRequest<Login>) -
         record_failure(&failures, &delay).await?;
         invalid!(email => "identity.sign_in_failed");
     };
-    if !membership::password_only_allowed(user.id).await? {
+    let factor = mfa::factor_id(user.id).await?;
+    if factor.is_none() && !membership::password_only_allowed(user.id).await? {
         record_failure(&failures, &delay).await?;
         invalid!(email => "identity.sign_in_failed");
     }
     rate_limit::clear(&account).await?;
+    if factor.is_some() || form.enroll == Some(true) {
+        let pending = Challenge::issue(&user, factor)?;
+        session.invalidate()?;
+        session.put("identity_challenge", pending);
+        return Ok(Redirect::to("/auth/mfa"));
+    }
+    finish(auth, session, user, None).await
+}
+
+async fn finish(auth: Auth<User>, session: Session, user: User, factor: Option<Uuid>) -> laravel::Result<Redirect> {
     session.flush();
     auth.login(&user).await?;
+    if let Some(id) = factor {
+        session.put("verified_factor", id);
+    }
     session.put("signed_in_at", laravel::now().timestamp().as_second());
     Ok(Redirect::to("/auth/tenants"))
+}
+
+async fn pending(session: &Session) -> laravel::Result<(Challenge, User)> {
+    let payload = session
+        .get::<String>("identity_challenge")
+        .ok_or_else(|| laravel::abort(401))?;
+    Challenge::read(&payload).await
+}
+
+async fn challenge(session: Session) -> laravel::Result<Page> {
+    let (challenge, _) = pending(&session).await?;
+    let enrolling = matches!(challenge.action, Action::Enroll { .. });
+    let page = inertia::render("auth/Mfa", props! {enrolling}).encrypt_history(true);
+    Ok(match challenge.action {
+        Action::Enroll { key, codes } => page.flash("setupKey", key).flash("recoveryCodes", codes),
+        Action::Verify(_) => page,
+    })
+}
+
+#[laravel::input]
+#[validate(anyone)]
+struct Verification {
+    // Use the framework's protected password field so failed codes never become old input.
+    #[validate(required)]
+    password: Password,
+}
+
+async fn verify(auth: Auth<User>, session: Session, Valid(form): Valid<Verification>) -> laravel::Result<Redirect> {
+    let (challenge, user) = pending(&session).await?;
+    rate_limit::attempt(&format!("identity:mfa:{}", user.id), Limit::per_minute(5)).await??;
+    let Some(factor) = challenge.confirm(form.password.as_str()).await? else {
+        invalid!(password => "identity.invalid_code");
+    };
+    finish(auth, session, user, Some(factor)).await
 }
 
 // Apply a 1–64 second cooldown after ten failures within the hour.
@@ -84,6 +141,7 @@ async fn record_failure(key: &str, delay: &str) -> laravel::Result<()> {
 
 async fn destroy(auth: Auth<User>) -> laravel::Result<Redirect> {
     auth.logout().await?;
+    inertia::clear_history()?;
     Ok(Redirect::to("/auth/login"))
 }
 
@@ -91,16 +149,18 @@ async fn available(auth: Auth<User>, session: &Session) -> laravel::Result<Vec<m
     let Some(user) = auth.user().await? else {
         return Err(laravel::abort(401));
     };
+    let factor = mfa::factor_id(user.id).await?;
     let now = laravel::now().timestamp().as_second();
     if !session
         .get::<i64>("signed_in_at")
         .is_some_and(|start| (0..43200).contains(&now.saturating_sub(start)))
-        || !membership::password_only_allowed(user.id).await?
+        || factor != session.get::<Uuid>("verified_factor")
+        || (factor.is_none() && !membership::password_only_allowed(user.id).await?)
     {
         session.invalidate()?;
         return Err(laravel::abort(401));
     }
-    membership::choices(user.id).await
+    membership::choices(user.id, factor.is_some()).await
 }
 
 async fn index(auth: Auth<User>, session: Session) -> laravel::Result<Page> {

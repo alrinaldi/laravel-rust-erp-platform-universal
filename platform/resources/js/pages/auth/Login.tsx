@@ -31,6 +31,10 @@ export default function Login() {
                                     name="password"
                                 />
                             </label>
+                            <label className="flex items-center gap-3 text-sm">
+                                <input type="checkbox" name="enroll" value="true" className="size-4 accent-teal-800" />
+                                {id ? 'Siapkan verifikasi dua langkah' : 'Set up two-step verification'}
+                            </label>
                             {hasErrors && (
                                 <p role="alert" className="text-red-800">
                                     {id

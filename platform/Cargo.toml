@@ -70,6 +70,7 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+totp-rs = "5.7.2"
 uuid.workspace = true
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.

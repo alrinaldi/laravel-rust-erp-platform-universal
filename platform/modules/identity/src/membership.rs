@@ -26,11 +26,12 @@ pub(crate) struct Choice {
     pub id: Uuid,
 }
 
-pub(crate) async fn choices(user: u64) -> laravel::Result<Vec<Choice>> {
+pub(crate) async fn choices(user: u64, verified: bool) -> laravel::Result<Vec<Choice>> {
     let landlord = db::connection(DATABASE)?;
     let rows = db::query!(
         landlord,
-        "SELECT tenant_id FROM identity_memberships WHERE user_id = {user} AND revoked_at IS NULL AND NOT is_admin"
+        "SELECT tenant_id FROM identity_memberships WHERE user_id = {user} AND revoked_at IS NULL
+         AND ({verified} OR (NOT is_admin AND tenant_id NOT IN (SELECT tenant_id FROM identity_mfa_required_tenants)))"
     )
     .select()
     .await?;

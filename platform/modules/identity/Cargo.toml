@@ -13,9 +13,11 @@ workspace = true
 
 [dependencies]
 erp-tenancy.workspace = true
+getrandom = "0.4"
 hex = "0.4"
 laravel-rust.workspace = true
 serde.workspace = true
 sha2 = "0.11"
+totp-rs = "5.7.2"
 url = "2"
 uuid.workspace = true

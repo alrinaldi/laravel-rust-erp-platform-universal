@@ -232,3 +232,236 @@ async fn persistent_failures_trigger_a_cooldown(app: Application) {
     app.travel(3.seconds());
     app.post("/auth/login").form(form).await.assert_invalid(&["email"]);
 }
+
+#[laravel::test]
+async fn enrollment_and_single_use_factors_protect_admin_sessions(app: Application) -> laravel::Result<()> {
+    use totp_rs::{Algorithm, Secret, TOTP};
+    app.freeze_second();
+    let user = User::factory().create().await?;
+    let tenant = tenant("protected", Some(user.id)).await?;
+    let db = db::connection("landlord")?;
+    db::query!(
+        db,
+        "INSERT INTO identity_mfa_required_tenants(tenant_id) VALUES ({tenant})"
+    )
+    .statement()
+    .await?;
+    let credentials = [("email", user.email.as_str()), ("password", "password")];
+    let old = app.post("/auth/login").form(credentials).await;
+    old.assert_authenticated_as(&user);
+    app.post("/auth/tenants")
+        .with_cookies_from(&old)
+        .form([("slug", "protected")])
+        .await
+        .assert_status(403);
+    let start = app
+        .post("/auth/login")
+        .form([credentials[0], credentials[1], ("enroll", "true")])
+        .await;
+    start.assert_guest().assert_redirect_to("/auth/mfa");
+    let setup = app.get("/auth/mfa").with_cookies_from(&start).await;
+    setup.assert_ok().assert_header("cache-control", "private, no-store");
+    let page = setup.assert_inertia();
+    let key = page.page().flash["setupKey"].as_str().unwrap();
+    let codes = page.page().flash["recoveryCodes"].as_array().unwrap();
+    assert_eq!(codes.len(), 10);
+    let recovery = codes[0].as_str().unwrap();
+    let totp = TOTP::new(
+        Algorithm::SHA1,
+        6,
+        0,
+        30,
+        Secret::Encoded(key.into()).to_bytes().unwrap(),
+    )
+    .unwrap();
+    let code = totp.generate(laravel::now().timestamp().as_second() as u64);
+    let confirmed = app
+        .post("/auth/mfa")
+        .with_cookies_from(&start)
+        .form([("password", code.as_str())])
+        .await;
+    confirmed
+        .assert_redirect_to("/auth/tenants")
+        .assert_authenticated_as(&user);
+    let cookie = &laravel::config().session.cookie;
+    assert_ne!(start.cookie(cookie).unwrap(), confirmed.cookie(cookie).unwrap());
+    app.get("/auth/mfa").with_cookies_from(&start).await.assert_status(401);
+    app.get("/auth/tenants")
+        .with_cookies_from(&old)
+        .await
+        .assert_status(401);
+    app.post("/auth/tenants")
+        .with_cookies_from(&confirmed)
+        .form([("slug", "protected")])
+        .await
+        .assert_session_has("selected_tenant", tenant);
+    let id = user.id;
+    let stored = db::query!(db, "SELECT encrypted_secret FROM identity_factors WHERE user_id={id}")
+        .scalar::<String>()
+        .await?
+        .unwrap();
+    assert!(!stored.contains(key));
+    db::query!(db, "UPDATE identity_memberships SET is_admin=true WHERE user_id={id}")
+        .statement()
+        .await?;
+    let pending = app.post("/auth/login").form(credentials).await;
+    pending.assert_guest().assert_redirect_to("/auth/mfa");
+    app.get("/auth/mfa")
+        .with_cookies_from(&pending)
+        .await
+        .assert_inertia()
+        .missing_flash("setupKey")
+        .missing_flash("recoveryCodes");
+    app.get("/auth/tenants")
+        .with_cookies_from(&pending)
+        .await
+        .assert_status(401);
+    app.post("/auth/mfa")
+        .with_cookies_from(&pending)
+        .form([("password", code.as_str())])
+        .await
+        .assert_guest()
+        .assert_invalid(&["password"]);
+    app.travel(31.seconds());
+    let next = totp.generate(laravel::now().timestamp().as_second() as u64);
+    let signed = app
+        .post("/auth/mfa")
+        .with_cookies_from(&pending)
+        .form([("password", next.as_str())])
+        .await;
+    signed.assert_authenticated_as(&user);
+    app.post("/auth/tenants")
+        .with_cookies_from(&signed)
+        .form([("slug", "protected")])
+        .await
+        .assert_session_has("selected_tenant", tenant);
+    let rescue = app.post("/auth/login").form(credentials).await;
+    app.post("/auth/mfa")
+        .with_cookies_from(&rescue)
+        .form([("password", recovery)])
+        .await
+        .assert_authenticated_as(&user);
+    let replay = app.post("/auth/login").form(credentials).await;
+    app.post("/auth/mfa")
+        .with_cookies_from(&replay)
+        .form([("password", recovery)])
+        .await
+        .assert_guest()
+        .assert_invalid(&["password"]);
+    assert_eq!(
+        db::query!(db, "SELECT count(*) FROM identity_recovery_codes")
+            .scalar::<i64>()
+            .await?,
+        Some(9)
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn mfa_challenges_expire_and_limit_attempts(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let credentials = [
+        ("email", user.email.as_str()),
+        ("password", "password"),
+        ("enroll", "true"),
+    ];
+    let first = app.post("/auth/login").form(credentials).await;
+    let second = app.post("/auth/login").form(credentials).await;
+    for _ in 0..5 {
+        app.post("/auth/mfa")
+            .with_cookies_from(&first)
+            .form([("password", "invalid")])
+            .await
+            .assert_guest()
+            .assert_invalid(&["password"]);
+    }
+    app.post("/auth/mfa")
+        .with_cookies_from(&second)
+        .form([("password", "invalid")])
+        .await
+        .assert_status(429);
+    app.travel(5.minutes());
+    app.get("/auth/mfa").with_cookies_from(&second).await.assert_status(401);
+    app.post("/auth/mfa")
+        .with_cookies_from(&second)
+        .form([("password", "invalid")])
+        .await
+        .assert_status(401);
+    Ok(())
+}
+
+#[laravel::test]
+async fn password_rotation_cancels_pending_setup(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let id = user.id;
+    let pending = app
+        .post("/auth/login")
+        .form([
+            ("email", user.email.as_str()),
+            ("password", "password"),
+            ("enroll", "true"),
+        ])
+        .await;
+    pending.assert_redirect_to("/auth/mfa");
+    let db = db::connection("landlord")?;
+    let hash = laravel::hash::make("changed password").await?;
+    let replacement = hash.as_str();
+    db::query!(db, "UPDATE users SET password={replacement} WHERE id={id}")
+        .statement()
+        .await?;
+    app.get("/auth/mfa")
+        .with_cookies_from(&pending)
+        .await
+        .assert_status(401);
+    app.post("/auth/mfa")
+        .with_cookies_from(&pending)
+        .form([("password", "000000")])
+        .await
+        .assert_status(401);
+    Ok(())
+}
+
+#[laravel::test]
+async fn failed_recovery_insert_rolls_back_enrollment(app: Application) -> laravel::Result<()> {
+    use totp_rs::{Algorithm, Secret, TOTP};
+    let user = User::factory().create().await?;
+    let pending = app
+        .post("/auth/login")
+        .form([
+            ("email", user.email.as_str()),
+            ("password", "password"),
+            ("enroll", "true"),
+        ])
+        .await;
+    let setup = app.get("/auth/mfa").with_cookies_from(&pending).await;
+    let page = setup.assert_inertia();
+    let key = page.page().flash["setupKey"].as_str().unwrap();
+    let totp = TOTP::new(
+        Algorithm::SHA1,
+        6,
+        0,
+        30,
+        Secret::Encoded(key.into()).to_bytes().unwrap(),
+    )
+    .unwrap();
+    let code = totp.generate(laravel::now().timestamp().as_second() as u64);
+    let db = db::connection("landlord")?;
+    db::query!(
+        db,
+        "ALTER TABLE identity_recovery_codes ADD CONSTRAINT reject_for_test CHECK (false)"
+    )
+    .statement()
+    .await?;
+    app.post("/auth/mfa")
+        .with_cookies_from(&pending)
+        .form([("password", code.as_str())])
+        .await
+        .assert_status(500);
+    assert_eq!(
+        db::query!(db, "SELECT count(*) FROM identity_factors")
+            .scalar::<i64>()
+            .await?,
+        Some(0)
+    );
+    Ok(())
+}

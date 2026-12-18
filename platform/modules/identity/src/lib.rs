@@ -6,12 +6,12 @@
 
 mod console;
 pub mod contracts;
+mod http;
+mod membership;
+mod mfa;
 mod provider;
+mod user;
 
 pub use provider::IdentityServiceProvider;
 
 laravel::db::migrations!(pub(crate) fn migrations = "migrations");
-
-mod http;
-mod membership;
-mod user;
