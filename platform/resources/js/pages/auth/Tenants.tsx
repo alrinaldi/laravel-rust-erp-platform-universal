@@ -10,16 +10,10 @@ interface Props {
 export default function Tenants({ tenants, current, verified }: Props) {
     const selected = tenants.find((t) => t.slug === current);
     return (
-        <Identity title={['Pilih ruang kerja', 'Choose a workspace']}>
-            {(id) => (
+        <Identity title={'authChooseAWorkspace'}>
+            {(t) => (
                 <>
-                    {!tenants.length && (
-                        <p>
-                            {id
-                                ? 'Belum ada ruang kerja. Hubungi admin untuk meminta akses.'
-                                : 'No workspaces yet. Contact your administrator to request access.'}
-                        </p>
-                    )}
+                    {!tenants.length && <p>{t('authNoWorkspacesYetContactYour')}</p>}
                     {tenants.map(({ slug, name }) => (
                         <Form key={slug} method="post" action="/auth/tenants">
                             {({ processing }) => (
@@ -35,15 +29,7 @@ export default function Tenants({ tenants, current, verified }: Props) {
                                             <span className="block text-sm font-normal text-blue-900">{slug}</span>
                                         </span>
                                         <span className="text-sm">
-                                            {processing
-                                                ? '…'
-                                                : current === slug
-                                                  ? id
-                                                      ? 'Aktif'
-                                                      : 'Current'
-                                                  : id
-                                                    ? 'Pilih'
-                                                    : 'Select'}
+                                            {processing ? '…' : current === slug ? t('authCurrent') : t('authSelect')}
                                         </span>
                                     </button>
                                 </>
@@ -57,7 +43,7 @@ export default function Tenants({ tenants, current, verified }: Props) {
                                     disabled={processing}
                                     className="mt-5 w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                 >
-                                    {id ? 'Buka ruang kerja' : 'Open workspace'}
+                                    {t('authOpenWorkspace')}
                                 </button>
                             )}
                         </Form>
@@ -73,28 +59,18 @@ export default function Tenants({ tenants, current, verified }: Props) {
                                         className="mt-6 text-left underline underline-offset-4"
                                     >
                                         {selected.required
-                                            ? id
-                                                ? 'Jadikan MFA opsional untuk anggota biasa'
-                                                : 'Make MFA optional for regular members'
-                                            : id
-                                              ? 'Wajibkan MFA untuk semua anggota'
-                                              : 'Require MFA for all members'}
+                                            ? t('authMakeMfaOptionalForRegular')
+                                            : t('authRequireMfaForAllMembers')}
                                     </button>
                                 </>
                             )}
                         </Form>
                     )}
-                    {!verified && (
-                        <p className="mt-5 text-sm">
-                            {id
-                                ? 'Jika ruang kerja mewajibkan MFA, keluar lalu pilih “Siapkan verifikasi dua langkah” saat masuk.'
-                                : 'If your workspace requires MFA, sign out and choose “Set up two-step verification” when you sign in.'}
-                        </p>
-                    )}
+                    {!verified && <p className="mt-5 text-sm">{t('authIfYourWorkspaceRequiresMfa')}</p>}
                     <Form method="post" action="/auth/logout">
                         {({ processing }) => (
                             <button disabled={processing} className="mt-8 py-2 underline underline-offset-4">
-                                {id ? 'Keluar' : 'Sign out'}
+                                {t('authSignOut')}
                             </button>
                         )}
                     </Form>

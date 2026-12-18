@@ -21,3 +21,5 @@ Thumbs.db
 
 # Python tool caches
 __pycache__/
+/test-results/
+/playwright-report/

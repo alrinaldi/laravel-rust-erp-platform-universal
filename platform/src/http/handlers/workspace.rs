@@ -9,22 +9,77 @@ use laravel::{
 };
 use uuid::Uuid;
 
+#[laravel::query]
+struct Filters {
+    view: Option<String>,
+    #[default]
+    #[validate(max_length(100))]
+    q: String,
+    #[default = 1]
+    #[validate(min_value(1))]
+    page: u32,
+    sort: Option<String>,
+}
+
 pub async fn show(auth: Auth<User>, session: Session, request: Request) -> laravel::Result<Page> {
     let workspace = authorize_workspace(auth, &session, &request).await?;
     let Directory {
         companies,
         current,
-        units,
+        mut units,
         delegation,
         assignments,
     } = iam::directory(actor(&workspace), session.get::<Uuid>("selected_company")).await?;
     if current.is_none() {
         session.forget("selected_company");
     }
-    let Workspace { name, selector, .. } = workspace;
+    let Workspace {
+        name,
+        selector,
+        account,
+        ..
+    } = workspace;
+    let filters = request.query::<Filters>().await?;
+    let mut navigation = vec!["overview"];
+    if current.is_some() {
+        navigation.push("organization");
+    }
+    if !delegation.is_empty() {
+        navigation.push("access");
+    }
+    let view = filters
+        .view
+        .as_deref()
+        .filter(|v| navigation.contains(v))
+        .unwrap_or("overview");
+    let directory = view == "organization";
+    let q = if directory { filters.q.trim() } else { "" };
+    let sort = if directory && matches!(filters.sort.as_deref(), Some("name" | "code")) {
+        filters.sort.as_deref().unwrap_or("tree")
+    } else {
+        "tree"
+    };
+    let total = units.len();
+    if !q.is_empty() {
+        let needle = q.to_lowercase();
+        units.retain(|u| u.name.to_lowercase().contains(&needle) || u.code.to_lowercase().contains(&needle));
+    }
+    match sort {
+        "name" => units.sort_by_cached_key(|u| u.name.to_lowercase()),
+        "code" => units.sort_by(|a, b| a.code.cmp(&b.code)),
+        _ => {}
+    }
+    let size = if directory { 15 } else { 5 };
+    let pages = units.len().div_ceil(size).max(1);
+    let page = if directory {
+        (filters.page as usize).clamp(1, pages)
+    } else {
+        1
+    };
+    let units = units.into_iter().skip((page - 1) * size).take(size).collect::<Vec<_>>();
     Ok(inertia::render(
         "auth/Workspace",
-        props! {name,selector,companies,current,units,delegation,assignments},
+        props! {name,selector,account,navigation,view,companies,current,units,delegation,assignments,q,sort,page,pages,total},
     )
     .encrypt_history(true))
 }
@@ -55,6 +110,7 @@ pub async fn select(auth: Auth<User>, session: Session, input: ValidRequest<Sele
         erp_audit::contracts::denied(workspace.user_id, None).await?;
         return Err(laravel::abort(404));
     }
+    session.regenerate()?;
     session.put("selected_company", company);
     inertia::clear_history()?;
     Ok(Redirect::to("/workspace/home"))
@@ -105,5 +161,5 @@ pub async fn assign(auth: Auth<User>, session: Session, input: ValidRequest<Role
     }
     iam::change(actor, company, form.site.as_deref(), target, role, grant).await?;
     inertia::clear_history()?;
-    Ok(Redirect::to("/workspace/home"))
+    Ok(Redirect::to("/workspace/home?view=access"))
 }

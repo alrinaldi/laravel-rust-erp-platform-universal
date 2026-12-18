@@ -299,6 +299,7 @@ async fn workspace_tickets_and_cookies_are_scoped_to_one_host(app: Application) 
         .await
         .assert_inertia()
         .component("auth/Workspace")
+        .equals("navigation", json!(["overview"]))
         .missing("permissions")
         .has_count("companies", 0);
     // SEC-12. Only explicit grants can be selected, even with a known company UUID.
@@ -334,6 +335,24 @@ async fn workspace_tickets_and_cookies_are_scoped_to_one_host(app: Application) 
         .form([("company", &ac)])
         .await;
     chosen.assert_redirect_to("/workspace/home");
+    let cookie = &laravel::config().session.cookie;
+    assert_ne!(workspace.cookie(cookie).unwrap(), chosen.cookie(cookie).unwrap());
+    app.get("/workspace/home?view=organization&q=Stock&sort=name&page=400")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .await
+        .assert_inertia()
+        .equals("navigation", json!(["overview", "organization"]))
+        .equals("view", "organization")
+        .has_count("units", 1)
+        .equals("units.0.code", "WH")
+        .equals("page", 1);
+    app.get("/workspace/home?view=access")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .await
+        .assert_inertia()
+        .equals("view", "overview");
     app.get("/workspace/home")
         .header("host", &host)
         .with_cookies_from(&chosen)
@@ -370,11 +389,11 @@ async fn workspace_tickets_and_cookies_are_scoped_to_one_host(app: Application) 
         .equals("current", json!(null));
     app.get("/workspace/home")
         .header("host", &other)
-        .with_cookies_from(&workspace)
+        .with_cookies_from(&chosen)
         .await
         .assert_status(403);
     app.get("/auth/tenants")
-        .with_cookies_from(&workspace)
+        .with_cookies_from(&chosen)
         .await
         .assert_status(404);
     app.get("/workspace/home")
@@ -606,6 +625,7 @@ async fn verified_delegator_can_only_grant_permitted_roles(app: Application) -> 
         .with_cookies_from(&chosen)
         .await
         .assert_inertia()
+        .equals("navigation", json!(["overview", "organization", "access"]))
         .equals("delegation.0.roles", json!(["reader", "delegator"]));
     for (role, action, count) in [("manager", "grant", 0), ("reader", "grant", 1), ("reader", "revoke", 0)] {
         let response = app
@@ -623,7 +643,7 @@ async fn verified_delegator_can_only_grant_permitted_roles(app: Application) -> 
         if role == "manager" {
             response.assert_status(403);
         } else {
-            response.assert_redirect_to("/workspace/home");
+            response.assert_redirect_to("/workspace/home?view=access");
         }
         let request_id = uuid::Uuid::parse_str(response.header("x-correlation-id").unwrap()).unwrap();
         let user = target.id;

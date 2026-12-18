@@ -78,7 +78,10 @@ jobs:
             - run: npm ci
             - run: npm run types:check
             - run: npm run check
+            - run: npm test
             - run: npm run build
+            - run: npx playwright install --with-deps chromium
+            - run: npm run test:browser
             - name: Audit (high and critical fail)
               run: npm audit --audit-level=high --omit=dev
 

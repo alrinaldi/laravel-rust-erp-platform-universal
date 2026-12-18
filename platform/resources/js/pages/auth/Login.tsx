@@ -5,18 +5,16 @@ const field = 'mt-2 block w-full rounded-md border border-blue-line bg-white px-
 
 export default function Login({ status }: { status?: string }) {
     return (
-        <Identity title={['Masuk', 'Sign in']}>
-            {(id) => (
+        <Identity title={'authSignIn'}>
+            {(t) => (
                 <Form action="/auth/login" method="post" className="space-y-6" resetOnError={['password']}>
                     {({ processing, hasErrors }) => (
                         <>
                             {status === 'identity.password_changed' && (
-                                <p role="status">
-                                    {id ? 'Kata sandi disimpan. Silakan masuk.' : 'Password saved. Please sign in.'}
-                                </p>
+                                <p role="status">{t('authPasswordSavedPleaseSignIn')}</p>
                             )}
                             <label className="block font-medium">
-                                Email
+                                {t('authEmail')}
                                 <input
                                     className={field}
                                     type="email"
@@ -27,7 +25,7 @@ export default function Login({ status }: { status?: string }) {
                                 />
                             </label>
                             <label className="block font-medium">
-                                {id ? 'Kata sandi' : 'Password'}
+                                {t('authPassword')}
                                 <input
                                     className={field}
                                     type="password"
@@ -38,23 +36,17 @@ export default function Login({ status }: { status?: string }) {
                             </label>
                             <label className="flex items-center gap-3 text-sm">
                                 <input type="checkbox" name="enroll" value="true" className="size-4 accent-cobalt" />
-                                {id ? 'Siapkan verifikasi dua langkah' : 'Set up two-step verification'}
+                                {t('authSetUpTwoStepVerification')}
                             </label>
-                            {hasErrors && (
-                                <p role="alert">
-                                    {id
-                                        ? 'Gagal masuk. Periksa email dan kata sandi atau hubungi admin.'
-                                        : 'Sign-in failed. Check your email and password or contact your administrator.'}
-                                </p>
-                            )}
+                            {hasErrors && <p role="alert">{t('authSignInFailedCheckYour')}</p>}
                             <button
                                 className="w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                 disabled={processing}
                             >
-                                {processing ? (id ? 'Memeriksa…' : 'Checking…') : id ? 'Masuk' : 'Sign in'}
+                                {processing ? t('authChecking') : t('authSignIn')}
                             </button>
                             <Link className="block underline" href="/auth/forgot">
-                                {id ? 'Lupa kata sandi?' : 'Forgot password?'}
+                                {t('authForgotPassword')}
                             </Link>
                         </>
                     )}

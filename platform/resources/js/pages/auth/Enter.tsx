@@ -10,8 +10,8 @@ export default function Enter({ name }: { name: string }) {
         window.history.replaceState(window.history.state, '', window.location.pathname);
     }, []);
     return (
-        <Identity title={['Buka ruang kerja', 'Open workspace']}>
-            {(id) => (
+        <Identity title={'authOpenWorkspace'}>
+            {(t) => (
                 <>
                     <p className="mb-5 font-semibold wrap-anywhere">{name}</p>
                     {ticket ? (
@@ -20,9 +20,7 @@ export default function Enter({ name }: { name: string }) {
                                 <>
                                     <input type="hidden" name="password" value={ticket} />
                                     <label className="block">
-                                        {id
-                                            ? 'Konfirmasi email akun dalam 60 detik.'
-                                            : 'Confirm your account email within 60 seconds.'}
+                                        {t('authConfirmYourAccountEmailWithin')}
                                         <input
                                             className="mt-2 block w-full rounded-md border border-blue-line bg-white p-3"
                                             name="email"
@@ -32,22 +30,18 @@ export default function Enter({ name }: { name: string }) {
                                             maxLength={254}
                                         />
                                     </label>
-                                    {hasErrors && (
-                                        <p role="alert">{id ? 'Periksa email akun.' : 'Check your account email.'}</p>
-                                    )}
+                                    {hasErrors && <p role="alert">{t('authCheckYourAccountEmail')}</p>}
                                     <button
                                         disabled={processing}
                                         className="w-full rounded-md bg-cobalt py-3 font-semibold text-white hover:bg-cobalt-dark"
                                     >
-                                        {id ? 'Lanjutkan' : 'Continue'}
+                                        {t('authContinue')}
                                     </button>
                                 </>
                             )}
                         </Form>
                     ) : (
-                        <p role="status">
-                            {id ? 'Buka kembali dari pemilih ruang kerja.' : 'Reopen from the workspace selector.'}
-                        </p>
+                        <p role="status">{t('authReopenFromTheWorkspaceSelector')}</p>
                     )}
                 </>
             )}

@@ -36,3 +36,100 @@
         @apply border-l-4 border-cobalt bg-blue-100 p-3 font-medium;
     }
 }
+
+@theme {
+    --color-surface: #ffffff;
+    --color-surface-muted: #f3f6fb;
+    --color-text: #12274a;
+    --color-text-muted: #516480;
+    --color-line: #dce4ef;
+    --color-primary: #144fc7;
+    --color-primary-contrast: #ffffff;
+    --color-danger: #a51e32;
+    --color-warning: #88480d;
+    --color-success: #056046;
+    --color-focus: #1259e1;
+    --color-sidebar: #102950;
+}
+
+@layer components {
+    .shell {
+        @apply min-h-dvh bg-surface-muted text-text;
+    }
+    .shell button {
+        @apply cursor-pointer disabled:cursor-wait disabled:opacity-60;
+    }
+    .shell :focus-visible {
+        @apply outline-3 outline-offset-3 outline-focus;
+    }
+    .shell aside :focus-visible {
+        @apply outline-blue-200;
+    }
+    .panel {
+        @apply min-w-0 rounded-2xl border border-line bg-surface shadow-[0_2px_4px_#17346004];
+    }
+    .control {
+        @apply min-h-11 w-full min-w-0 rounded-lg border border-blue-line bg-white px-3 py-2 text-base text-text placeholder:text-text-muted aria-invalid:border-danger;
+    }
+    .btn {
+        @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors;
+    }
+    .btn-primary {
+        @apply bg-primary text-primary-contrast hover:bg-cobalt-dark;
+    }
+    .btn-plain {
+        @apply border border-line bg-white text-text hover:bg-blue-50;
+    }
+    .btn-danger {
+        @apply bg-danger text-white hover:bg-red-900;
+    }
+    .data-table {
+        @apply w-full table-fixed text-left text-sm;
+    }
+    .data-table th {
+        @apply border-y border-line bg-slate-50 px-3 py-3 text-xs font-semibold text-text-muted;
+    }
+    .data-table td {
+        @apply border-b border-line px-3 py-4 wrap-anywhere;
+    }
+    .data-table tr:last-child td {
+        @apply border-b-0;
+    }
+    .data-table tbody tr:hover {
+        @apply bg-blue-50/50;
+    }
+    .data-table :is(th, td):first-child {
+        @apply w-2/5 pl-5 sm:pl-6;
+    }
+    .data-table :is(th, td):last-child {
+        @apply pr-5 text-right sm:pr-6;
+    }
+    .unit-table :is(th, td):last-child {
+        @apply w-24 max-sm:w-14;
+    }
+    .unit-table :is(th, td):nth-last-child(2) {
+        @apply w-24;
+    }
+    .unit-table :is(th, td):first-child {
+        @apply w-[42%];
+    }
+    @media (max-width: 639px) {
+        .unit-table :is(th, td):nth-child(3),
+        .unit-table :is(th, td):nth-child(4) {
+            display: none;
+        }
+        .unit-table :is(th, td):first-child {
+            width: 60%;
+        }
+        .data-table :is(th, td) {
+            @apply px-1;
+        }
+    }
+    .company-banner {
+        background: linear-gradient(105deg, #e8f1ff 32%, #d5e7ff);
+        @apply relative isolate overflow-hidden rounded-2xl border border-blue-200/80;
+    }
+    .identity header button:focus-visible {
+        @apply outline-white;
+    }
+}

@@ -1,17 +1,16 @@
 import { Head } from '@inertiajs/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useLocale, type Key, type Translator } from '../lib/i18n';
 
 type Props = {
-    title: [string, string];
-    children: (indonesian: boolean) => ReactNode;
+    title: Key;
+    children: (t: Translator) => ReactNode;
 };
 
 export default function Identity({ title, children }: Props) {
-    const [id, setId] = useState(true);
-    useEffect(() => {
-        setId(sessionStorage.getItem('locale') !== 'en');
-    }, []);
-    const heading = title[id ? 0 : 1];
+    const { locale, t, toggle } = useLocale();
+    const id = locale === 'id';
+    const heading = t(title);
     return (
         <main
             lang={id ? 'id' : 'en'}
@@ -30,17 +29,14 @@ export default function Identity({ title, children }: Props) {
                     type="button"
                     className="py-2 text-sm text-blue-100 underline underline-offset-4 hover:text-white focus-visible:outline-blue-300"
                     lang={id ? 'en' : 'id'}
-                    onClick={() => {
-                        sessionStorage.setItem('locale', id ? 'en' : 'id');
-                        setId(!id);
-                    }}
+                    onClick={toggle}
                 >
                     {id ? 'English' : 'Bahasa Indonesia'}
                 </button>
             </header>
             <section className="mx-auto max-w-md px-6 py-[12vh]">
                 <h1 className="mb-8 text-4xl font-semibold tracking-tight">{heading}</h1>
-                {children(id)}
+                {children(t)}
             </section>
         </main>
     );
