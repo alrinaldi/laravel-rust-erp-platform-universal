@@ -118,6 +118,17 @@ pub async fn find_by_ids(ids: &[uuid::Uuid]) -> Result<Vec<TenantRecord>, Tenanc
     rows.iter().map(TenantRecord::from_row).collect()
 }
 
+/// Stable registered host for opening a tenant from the landlord.
+pub async fn primary_host(id: uuid::Uuid) -> Result<Option<String>, TenancyError> {
+    let db = db::connection(LANDLORD_CONNECTION)?;
+    Ok(db::query!(
+        db,
+        "SELECT host FROM tenancy_domains WHERE tenant_id={id} ORDER BY created_at, id LIMIT 1"
+    )
+    .scalar::<String>()
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::normalize_host;

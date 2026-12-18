@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::secrets::{digest, random};
 use crate::{contracts::DATABASE, user::User};
 use laravel::{crypt, db};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use totp_rs::{Algorithm, Secret, TOTP};
 use uuid::Uuid;
 
@@ -18,16 +18,6 @@ pub(crate) struct Challenge {
 pub(crate) enum Action {
     Verify(Uuid),
     Enroll { key: String, codes: Vec<String> },
-}
-
-fn digest(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
-}
-
-fn random<const N: usize>() -> laravel::Result<[u8; N]> {
-    let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).map_err(|_| laravel::abort(503))?;
-    Ok(bytes)
 }
 
 impl Challenge {

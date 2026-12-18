@@ -301,9 +301,15 @@ async fn enrollment_and_single_use_factors_protect_admin_sessions(app: Applicati
         .await?
         .unwrap();
     assert!(!stored.contains(key));
-    db::query!(db, "UPDATE identity_memberships SET is_admin=true WHERE user_id={id}")
-        .statement()
-        .await?;
+    app.command(&format!("identity:membership {} protected admin", user.email))
+        .await
+        .assert_successful();
+    app.command(&format!("identity:operator {} enable", user.email))
+        .await
+        .assert_successful();
+    app.command(&format!("identity:operator {} disable", user.email))
+        .await
+        .assert_successful();
     let pending = app.post("/auth/login").form(credentials).await;
     pending.assert_guest().assert_redirect_to("/auth/mfa");
     app.get("/auth/mfa")
@@ -330,11 +336,24 @@ async fn enrollment_and_single_use_factors_protect_admin_sessions(app: Applicati
         .form([("password", next.as_str())])
         .await;
     signed.assert_authenticated_as(&user);
-    app.post("/auth/tenants")
+    let selected = app
+        .post("/auth/tenants")
         .with_cookies_from(&signed)
         .form([("slug", "protected")])
-        .await
-        .assert_session_has("selected_tenant", tenant);
+        .await;
+    selected.assert_session_has("selected_tenant", tenant);
+    for required in ["false", "true"] {
+        app.post("/auth/policy")
+            .with_cookies_from(&selected)
+            .form([("slug", "protected"), ("required", required)])
+            .await
+            .assert_redirect_to("/auth/tenants");
+        app.get("/auth/tenants")
+            .with_cookies_from(&selected)
+            .await
+            .assert_inertia()
+            .equals("tenants.0.required", required == "true");
+    }
     let rescue = app.post("/auth/login").form(credentials).await;
     app.post("/auth/mfa")
         .with_cookies_from(&rescue)
@@ -463,5 +482,46 @@ async fn failed_recovery_insert_rolls_back_enrollment(app: Application) -> larav
             .await?,
         Some(0)
     );
+    Ok(())
+}
+
+#[laravel::test]
+async fn legacy_privileges_must_be_removed_before_first_enrollment(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let id = user.id;
+    tenant("legacy", Some(id)).await?;
+    let db = db::connection("landlord")?;
+    db::query!(db, "UPDATE users SET is_platform_operator=true WHERE id={id}")
+        .update()
+        .await?;
+    db::query!(db, "UPDATE identity_memberships SET is_admin=true WHERE user_id={id}")
+        .update()
+        .await?;
+    let email = user.email.as_str();
+    let credentials = [("email", email), ("password", "password"), ("enroll", "true")];
+    app.post("/auth/login")
+        .form(credentials)
+        .await
+        .assert_guest()
+        .assert_invalid(&["email"]);
+    app.command(&format!("identity:operator {email} disable"))
+        .await
+        .assert_successful();
+    app.post("/auth/login")
+        .form(credentials)
+        .await
+        .assert_guest()
+        .assert_invalid(&["email"]);
+    app.command(&format!("identity:membership {email} legacy revoked"))
+        .await
+        .assert_successful();
+    app.post("/auth/login")
+        .form(credentials)
+        .await
+        .assert_guest()
+        .assert_redirect_to("/auth/mfa");
+    app.command(&format!("identity:membership {email} legacy admin"))
+        .await
+        .assert_failed();
     Ok(())
 }

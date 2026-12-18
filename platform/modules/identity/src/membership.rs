@@ -22,6 +22,8 @@ pub(crate) async fn password_only_allowed(user: u64) -> laravel::Result<bool> {
 pub(crate) struct Choice {
     pub slug: String,
     pub name: String,
+    pub admin: bool,
+    pub required: bool,
     #[serde(skip)]
     pub id: Uuid,
 }
@@ -30,25 +32,74 @@ pub(crate) async fn choices(user: u64, verified: bool) -> laravel::Result<Vec<Ch
     let landlord = db::connection(DATABASE)?;
     let rows = db::query!(
         landlord,
-        "SELECT tenant_id FROM identity_memberships WHERE user_id = {user} AND revoked_at IS NULL
+        "SELECT tenant_id,is_admin,tenant_id IN (SELECT tenant_id FROM identity_mfa_required_tenants) AS required FROM identity_memberships WHERE user_id = {user} AND revoked_at IS NULL
          AND ({verified} OR (NOT is_admin AND tenant_id NOT IN (SELECT tenant_id FROM identity_mfa_required_tenants)))"
     )
     .select()
     .await?;
-    let ids = rows
+    let memberships = rows
         .iter()
-        .map(|row| row.try_get::<Uuid>("tenant_id"))
-        .collect::<laravel::Result<Vec<_>>>()?;
+        .map(|row| {
+            Ok((
+                row.try_get::<Uuid>("tenant_id")?,
+                (row.try_get::<bool>("is_admin")?, row.try_get::<bool>("required")?),
+            ))
+        })
+        .collect::<laravel::Result<std::collections::HashMap<_, _>>>()?;
+    let ids = memberships.keys().copied().collect::<Vec<_>>();
     let tenants = erp_tenancy::contracts::find_by_ids(&ids)
         .await
         .map_err(|_| laravel::abort(503))?;
     Ok(tenants
         .into_iter()
         .filter(|t| t.status == TenantStatus::Active)
-        .map(|t| Choice {
-            slug: t.slug.to_string(),
-            name: t.name,
-            id: t.id.as_uuid(),
+        .filter_map(|t| {
+            let &(admin, required) = memberships.get(&t.id.as_uuid())?;
+            Some(Choice {
+                admin,
+                required,
+                slug: t.slug.to_string(),
+                name: t.name,
+                id: t.id.as_uuid(),
+            })
         })
         .collect())
+}
+
+/// This privilege controls identity policy only. It grants no business permissions.
+pub(crate) async fn set_policy(user: u64, tenant: Uuid, required: bool) -> laravel::Result<()> {
+    let db = db::connection(DATABASE)?;
+    db.transaction(async |tx| {
+        if db::query!(
+            tx,
+            "SELECT is_admin FROM identity_memberships WHERE user_id={user} AND tenant_id={tenant}
+            AND revoked_at IS NULL FOR UPDATE"
+        )
+        .scalar::<bool>()
+        .await?
+            != Some(true)
+        {
+            return Err(laravel::abort(403));
+        }
+        if required {
+            db::query!(
+                tx,
+                "INSERT INTO identity_mfa_required_tenants(tenant_id) VALUES ({tenant}) ON CONFLICT DO NOTHING"
+            )
+            .statement()
+            .await?;
+            db::query!(
+                tx,
+                "DELETE FROM identity_workspace_sessions WHERE tenant_id={tenant} AND factor_id IS NULL"
+            )
+            .delete()
+            .await?;
+        } else {
+            db::query!(tx, "DELETE FROM identity_mfa_required_tenants WHERE tenant_id={tenant}")
+                .delete()
+                .await?;
+        }
+        Ok(())
+    })
+    .await
 }

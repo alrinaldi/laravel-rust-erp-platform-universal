@@ -199,3 +199,131 @@ async fn unscoped_queries_fail_closed() {
         "the landlord stays reachable by name"
     );
 }
+
+/// SEC-03/04/16. A shared global user may enter both tenants, but credentials never cross hosts.
+#[laravel::test]
+async fn workspace_tickets_and_cookies_are_scoped_to_one_host(app: Application) -> laravel::Result<()> {
+    let user = app::models::User::factory().create().await?;
+    let email = user.email.as_str();
+    let (a, b) = (unique_slug(), unique_slug());
+    eprintln!("workspace test databases erp_t_{a} erp_t_{b}");
+    let host = format!("{a}.localhost");
+    let other = format!("{b}.localhost");
+    for slug in [&a, &b] {
+        provision(&app, slug).await;
+        app.command(&format!("identity:membership {email} {slug} member"))
+            .await
+            .assert_successful();
+    }
+    app.command(&format!("identity:membership {email} {a} admin"))
+        .await
+        .assert_failed();
+    app.command(&format!("identity:operator {email} enable"))
+        .await
+        .assert_failed();
+    let login = app
+        .post("/auth/login")
+        .form([("email", email), ("password", "password")])
+        .await;
+    let selected = app
+        .post("/auth/tenants")
+        .with_cookies_from(&login)
+        .form([("slug", &a)])
+        .await;
+    selected.assert_redirect_to("/auth/tenants");
+    app.post("/auth/policy")
+        .with_cookies_from(&selected)
+        .form([("slug", a.as_str()), ("required", "true")])
+        .await
+        .assert_status(403);
+    let issued = app
+        .post("/auth/open")
+        .with_cookies_from(&selected)
+        .header("x-inertia", "true")
+        .await;
+    issued.assert_status(409);
+    let url = issued.header("x-inertia-location").unwrap();
+    let (destination, code) = url.split_once('#').unwrap();
+    assert_eq!(
+        destination,
+        format!(
+            "{}/workspace/enter",
+            laravel::config().app.url.replace("localhost", &host)
+        )
+    );
+    let form = [("email", email), ("password", code)];
+    app.post("/workspace/enter")
+        .header("host", &other)
+        .form(form)
+        .await
+        .assert_status(403);
+    app.get("/workspace/enter")
+        .header("host", &host)
+        .await
+        .assert_inertia()
+        .component("auth/Enter");
+    let workspace = app.post("/workspace/enter").header("host", &host).form(form).await;
+    workspace
+        .assert_authenticated_as(&user)
+        .assert_redirect_to("/workspace/home");
+    app.post("/workspace/enter")
+        .header("host", &host)
+        .form(form)
+        .await
+        .assert_status(403);
+    app.get("/workspace/home")
+        .header("host", &host)
+        .with_cookies_from(&workspace)
+        .await
+        .assert_inertia()
+        .component("auth/Workspace")
+        .missing("permissions")
+        .missing("companies");
+    app.get("/workspace/home")
+        .header("host", &other)
+        .with_cookies_from(&workspace)
+        .await
+        .assert_status(403);
+    app.get("/auth/tenants")
+        .with_cookies_from(&workspace)
+        .await
+        .assert_status(404);
+    app.get("/workspace/home")
+        .header("host", &host)
+        .with_cookies_from(&issued)
+        .await
+        .assert_status(403);
+    let switched = app
+        .post("/auth/tenants")
+        .with_cookies_from(&issued)
+        .form([("slug", &b)])
+        .await;
+    switched.assert_redirect_to("/auth/tenants");
+    app.get("/workspace/home")
+        .header("host", &host)
+        .with_cookies_from(&workspace)
+        .await
+        .assert_status(401);
+    let second = app
+        .post("/auth/open")
+        .with_cookies_from(&switched)
+        .header("x-inertia", "true")
+        .await;
+    let expired = second.header("x-inertia-location").unwrap().split_once('#').unwrap().1;
+    app.travel(61.seconds());
+    app.post("/workspace/enter")
+        .header("host", &other)
+        .form([("email", email), ("password", expired)])
+        .await
+        .assert_status(403);
+    app.command(&format!("identity:membership {email} {b} revoked"))
+        .await
+        .assert_successful();
+    app.post("/auth/open")
+        .with_cookies_from(&second)
+        .await
+        .assert_status(403);
+    drop_tenant_database(&a).await;
+    drop_tenant_database(&b).await;
+    Ok(())
+}

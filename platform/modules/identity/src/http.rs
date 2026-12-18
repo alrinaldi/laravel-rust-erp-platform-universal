@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+use crate::secrets::digest;
 use crate::{
     membership,
     mfa::{self, Action, Challenge},
@@ -11,11 +12,12 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub(crate) fn routes(route: &mut Router) {
+    crate::workspace::routes(route);
     route.prefix("/auth").middleware(landlord_host).group(|route| {
+        crate::reset::routes(route);
         route.get("/login", login);
         route.post("/login", store);
         route.get("/mfa", challenge);
@@ -23,6 +25,8 @@ pub(crate) fn routes(route: &mut Router) {
         route.post("/logout", destroy);
         route.get("/tenants", index);
         route.post("/tenants", select);
+        route.post("/open", crate::workspace::open);
+        route.post("/policy", policy);
     });
 }
 
@@ -30,9 +34,10 @@ pub(crate) fn routes(route: &mut Router) {
 #[middleware]
 async fn landlord_host(request: Request, next: Next) -> Response {
     let host = request.host();
-    if !url::Url::parse(&laravel::config().app.url)
-        .ok()
-        .is_some_and(|url| url.host_str() == Some(host.as_str()))
+    if request.session().is_ok_and(|s| s.has("workspace_host"))
+        || !url::Url::parse(&laravel::config().app.url)
+            .ok()
+            .is_some_and(|url| url.host_str() == Some(host.as_str()))
     {
         return laravel::abort(404).into_response();
     }
@@ -59,12 +64,16 @@ struct Login {
 
 async fn store(auth: Auth<User>, session: Session, input: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let (form, request) = input.into_parts();
-    let account = format!("login:account:{}", hex::encode(Sha256::digest(form.email.as_bytes())));
+    let account = format!("login:account:{}", digest(&form.email));
     rate_limit::attempt(&format!("login:ip:{}", request.ip()), Limit::per_minute(20)).await??;
     rate_limit::attempt(&account, Limit::per_minute(5)).await??;
     let failures = format!("{account}:failures");
     let delay = format!("{account}:delay");
     rate_limit::check(&delay, Limit::per_second(1)).await??;
+    if form.password.as_str().len() > 72 {
+        record_failure(&failures, &delay).await?;
+        invalid!(email => "identity.sign_in_failed");
+    }
     let Some(user) = auth.validate(&form.email, &form.password).await? else {
         record_failure(&failures, &delay).await?;
         invalid!(email => "identity.sign_in_failed");
@@ -77,6 +86,7 @@ async fn store(auth: Auth<User>, session: Session, input: ValidRequest<Login>) -
     rate_limit::clear(&account).await?;
     if factor.is_some() || form.enroll == Some(true) {
         let pending = Challenge::issue(&user, factor)?;
+        crate::workspace::revoke(&session).await?;
         session.invalidate()?;
         session.put("identity_challenge", pending);
         return Ok(Redirect::to("/auth/mfa"));
@@ -85,6 +95,7 @@ async fn store(auth: Auth<User>, session: Session, input: ValidRequest<Login>) -
 }
 
 async fn finish(auth: Auth<User>, session: Session, user: User, factor: Option<Uuid>) -> laravel::Result<Redirect> {
+    crate::workspace::revoke(&session).await?;
     session.flush();
     auth.login(&user).await?;
     if let Some(id) = factor {
@@ -119,8 +130,10 @@ struct Verification {
     password: Password,
 }
 
-async fn verify(auth: Auth<User>, session: Session, Valid(form): Valid<Verification>) -> laravel::Result<Redirect> {
+async fn verify(auth: Auth<User>, session: Session, input: ValidRequest<Verification>) -> laravel::Result<Redirect> {
+    let (form, request) = input.into_parts();
     let (challenge, user) = pending(&session).await?;
+    rate_limit::attempt(&format!("identity:mfa:ip:{}", request.ip()), Limit::per_minute(20)).await??;
     rate_limit::attempt(&format!("identity:mfa:{}", user.id), Limit::per_minute(5)).await??;
     let Some(factor) = challenge.confirm(form.password.as_str()).await? else {
         invalid!(password => "identity.invalid_code");
@@ -139,13 +152,14 @@ async fn record_failure(key: &str, delay: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn destroy(auth: Auth<User>) -> laravel::Result<Redirect> {
+async fn destroy(auth: Auth<User>, session: Session) -> laravel::Result<Redirect> {
+    crate::workspace::revoke(&session).await?;
     auth.logout().await?;
     inertia::clear_history()?;
     Ok(Redirect::to("/auth/login"))
 }
 
-async fn available(auth: Auth<User>, session: &Session) -> laravel::Result<Vec<membership::Choice>> {
+pub(crate) async fn available(auth: Auth<User>, session: &Session) -> laravel::Result<(User, Vec<membership::Choice>)> {
     let Some(user) = auth.user().await? else {
         return Err(laravel::abort(401));
     };
@@ -160,14 +174,16 @@ async fn available(auth: Auth<User>, session: &Session) -> laravel::Result<Vec<m
         session.invalidate()?;
         return Err(laravel::abort(401));
     }
-    membership::choices(user.id, factor.is_some()).await
+    let choices = membership::choices(user.id, factor.is_some()).await?;
+    Ok((user, choices))
 }
 
 async fn index(auth: Auth<User>, session: Session) -> laravel::Result<Page> {
-    let tenants = available(auth, &session).await?;
+    let (_, tenants) = available(auth, &session).await?;
+    let verified = session.has("verified_factor");
     let selected = session.get::<Uuid>("selected_tenant");
     let current = tenants.iter().find(|t| Some(t.id) == selected).map(|t| t.slug.clone());
-    Ok(inertia::render("auth/Tenants", props! {tenants,current}))
+    Ok(inertia::render("auth/Tenants", props! {tenants,current,verified}).encrypt_history(true))
 }
 
 #[laravel::input]
@@ -178,12 +194,35 @@ struct Selection {
 }
 
 async fn select(auth: Auth<User>, session: Session, Valid(form): Valid<Selection>) -> laravel::Result<Redirect> {
-    let tenants = available(auth, &session).await?;
+    let (_, tenants) = available(auth, &session).await?;
     let tenant = tenants
         .iter()
         .find(|t| t.slug == form.slug)
         .ok_or_else(|| laravel::abort(403))?;
+    crate::workspace::revoke(&session).await?;
     session.regenerate()?;
     session.put("selected_tenant", tenant.id);
+    Ok(Redirect::to("/auth/tenants"))
+}
+
+#[laravel::input]
+#[validate(anyone)]
+struct Policy {
+    #[validate(required, max_length(31))]
+    slug: String,
+    required: bool,
+}
+
+async fn policy(auth: Auth<User>, session: Session, Valid(form): Valid<Policy>) -> laravel::Result<Redirect> {
+    let (user, choices) = available(auth, &session).await?;
+    let selected = session.get::<Uuid>("selected_tenant");
+    let choice = choices
+        .iter()
+        .find(|t| t.slug == form.slug && Some(t.id) == selected && t.admin)
+        .ok_or_else(|| laravel::abort(403))?;
+    if !session.has("verified_factor") {
+        return Err(laravel::abort(403));
+    }
+    membership::set_policy(user.id, choice.id, form.required).await?;
     Ok(Redirect::to("/auth/tenants"))
 }

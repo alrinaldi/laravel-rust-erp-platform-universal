@@ -1284,6 +1284,9 @@ name = "email_address"
 version = "0.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5ab6bbd053d3cdc62ba3de82aae11530a97bbd5b3a572fbdbcd0f0e545e3ff21"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "encode_unicode"
@@ -1325,13 +1328,16 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 name = "erp-identity"
 version = "0.1.0"
 dependencies = [
+ "email_address",
  "erp-tenancy",
  "getrandom 0.4.4",
  "hex",
  "laravel-rust",
+ "passwords",
  "serde",
  "sha2 0.11.3",
  "totp-rs",
+ "tracing",
  "url",
  "uuid",
 ]
@@ -3096,6 +3102,15 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "passwords"
+version = "3.1.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bc8d389fea00a0e01b65c2b628e3f608fc817ee7aa52ef184be81249442f9a9e"
+dependencies = [
+ "rand",
 ]
 
 [[package]]

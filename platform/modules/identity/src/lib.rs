@@ -10,7 +10,10 @@ mod http;
 mod membership;
 mod mfa;
 mod provider;
+mod reset;
+mod secrets;
 mod user;
+mod workspace;
 
 pub use provider::IdentityServiceProvider;
 

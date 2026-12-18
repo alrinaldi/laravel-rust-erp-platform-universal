@@ -1,15 +1,20 @@
-import { Form } from '@inertiajs/react';
+import { Form, Link } from '@inertiajs/react';
 import Identity from '../../layouts/Identity';
 
 const field = 'mt-2 block w-full rounded-md border border-slate-400 bg-white px-3 py-3 font-normal';
 
-export default function Login() {
+export default function Login({ status }: { status?: string }) {
     return (
         <Identity title={['Masuk', 'Sign in']}>
             {(id) => (
                 <Form action="/auth/login" method="post" className="space-y-6" resetOnError={['password']}>
                     {({ processing, hasErrors }) => (
                         <>
+                            {status === 'identity.password_changed' && (
+                                <p role="status">
+                                    {id ? 'Kata sandi disimpan. Silakan masuk.' : 'Password saved. Please sign in.'}
+                                </p>
+                            )}
                             <label className="block font-medium">
                                 Email
                                 <input
@@ -48,6 +53,9 @@ export default function Login() {
                             >
                                 {processing ? (id ? 'Memeriksa…' : 'Checking…') : id ? 'Masuk' : 'Sign in'}
                             </button>
+                            <Link className="block underline" href="/auth/forgot">
+                                {id ? 'Lupa kata sandi?' : 'Forgot password?'}
+                            </Link>
                         </>
                     )}
                 </Form>

@@ -2,11 +2,13 @@ import { Form } from '@inertiajs/react';
 import Identity from '../../layouts/Identity';
 
 interface Props {
-    tenants: { slug: string; name: string }[];
+    tenants: { slug: string; name: string; admin: boolean; required: boolean }[];
     current: string | null;
+    verified: boolean;
 }
 
-export default function Tenants({ tenants, current }: Props) {
+export default function Tenants({ tenants, current, verified }: Props) {
+    const selected = tenants.find((t) => t.slug === current);
     return (
         <Identity title={['Pilih ruang kerja', 'Choose a workspace']}>
             {(id) => (
@@ -48,6 +50,47 @@ export default function Tenants({ tenants, current }: Props) {
                             )}
                         </Form>
                     ))}
+                    {selected && (
+                        <Form method="post" action="/auth/open">
+                            {({ processing }) => (
+                                <button
+                                    disabled={processing}
+                                    className="mt-5 w-full rounded-md bg-[#08665f] py-3 font-semibold text-white hover:bg-teal-900"
+                                >
+                                    {id ? 'Buka ruang kerja' : 'Open workspace'}
+                                </button>
+                            )}
+                        </Form>
+                    )}
+                    {selected?.admin && (
+                        <Form method="post" action="/auth/policy">
+                            {({ processing }) => (
+                                <>
+                                    <input type="hidden" name="slug" value={selected.slug} />
+                                    <input type="hidden" name="required" value={String(!selected.required)} />
+                                    <button
+                                        disabled={processing}
+                                        className="mt-6 text-left underline underline-offset-4"
+                                    >
+                                        {selected.required
+                                            ? id
+                                                ? 'Jadikan MFA opsional untuk anggota biasa'
+                                                : 'Make MFA optional for regular members'
+                                            : id
+                                              ? 'Wajibkan MFA untuk semua anggota'
+                                              : 'Require MFA for all members'}
+                                    </button>
+                                </>
+                            )}
+                        </Form>
+                    )}
+                    {!verified && (
+                        <p className="mt-5 text-sm">
+                            {id
+                                ? 'Jika ruang kerja mewajibkan MFA, keluar lalu pilih “Siapkan verifikasi dua langkah” saat masuk.'
+                                : 'If your workspace requires MFA, sign out and choose “Set up two-step verification” when you sign in.'}
+                        </p>
+                    )}
                     <Form method="post" action="/auth/logout">
                         {({ processing }) => (
                             <button disabled={processing} className="mt-8 py-2 underline underline-offset-4">

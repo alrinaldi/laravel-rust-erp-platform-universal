@@ -1,5 +1,10 @@
-use laravel::inertia::{self, Page, props};
+// SPDX-License-Identifier: AGPL-3.0-or-later
+use laravel::prelude::*;
 
-pub async fn show() -> Page {
-    inertia::render("Welcome", props! { laravelVersion => laravel::VERSION })
+/// Keep the root entry point on the configured identity host.
+pub async fn show() -> Redirect {
+    Redirect::to(format!(
+        "{}/auth/login",
+        laravel::config().app.url.trim_end_matches('/')
+    ))
 }
