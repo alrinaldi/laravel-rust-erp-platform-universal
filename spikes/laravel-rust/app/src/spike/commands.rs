@@ -12,7 +12,8 @@ use super::tenancy::{register, tenant_migrations, tenants};
 /// S5: run the tenant migration set against every tenant database, reporting per tenant.
 #[command("tenants:migrate")]
 async fn tenants_migrate(console: &mut Console) -> laravel::Result<()> {
-    let migrations = tenant_migrations();
+    let mut migrations = tenant_migrations();
+    migrations.add(erp_probe::tenant_migrations());
     for slug in tenants() {
         let name = register(&slug)?;
         let migrator = Migrator { connection: db::manager().connection(&name)?, migrations: &migrations };
