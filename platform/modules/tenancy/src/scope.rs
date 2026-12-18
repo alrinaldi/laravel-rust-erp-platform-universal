@@ -18,6 +18,30 @@ pub fn current_tenant() -> Option<TenantSlug> {
     context::get::<String>(CONTEXT_KEY).and_then(|slug| slug.parse().ok())
 }
 
+fn resource_scope(namespace: &str) -> Result<uuid::Uuid, TenancyError> {
+    let tenant = context::get("tenant_id").ok_or(TenancyError::NoTenant)?;
+    if !(1..=64).contains(&namespace.len())
+        || !namespace
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+    {
+        return Err(TenancyError::InvalidNamespace);
+    }
+    Ok(tenant)
+}
+
+/// Cache or lock key for an already authorized company resource.
+pub fn cache_key(company: uuid::Uuid, namespace: &str, resource: uuid::Uuid) -> Result<String, TenancyError> {
+    let tenant = resource_scope(namespace)?;
+    Ok(format!("tenant:{tenant}:company:{company}:{namespace}:{resource}"))
+}
+
+/// Relative object key. Use a server-generated object ID, never a client filename.
+pub fn file_path(company: uuid::Uuid, namespace: &str, object: uuid::Uuid) -> Result<String, TenancyError> {
+    let tenant = resource_scope(namespace)?;
+    Ok(format!("tenants/{tenant}/companies/{company}/{namespace}/{object}"))
+}
+
 /// Run `future` as `record`: the tenant goes into the context (it travels with queued jobs and
 /// workflows) and the tenant's verified connection becomes the default while `future` runs.
 pub async fn with_tenant<F, T>(record: &TenantRecord, future: F) -> Result<T, TenancyError>

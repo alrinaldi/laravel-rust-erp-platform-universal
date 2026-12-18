@@ -556,7 +556,7 @@ async fn delegation_is_limited_to_the_assigners_permissions_and_site(app: Applic
 
 /// SEC-15 through the real host-bound, MFA-verified workspace, including a forged role.
 #[laravel::test]
-async fn verified_delegator_can_only_grant_permitted_roles(app: Application) -> laravel::Result<()> {
+async fn m1_demo_verified_delegator_can_only_grant_permitted_roles(app: Application) -> laravel::Result<()> {
     use totp_rs::{Algorithm, Secret, TOTP};
     let actor = app::models::User::factory().create().await?;
     let target = app::models::User::factory().create().await?;
@@ -767,6 +767,84 @@ async fn verified_delegator_can_only_grant_permitted_roles(app: Application) -> 
         .assert_inertia()
         .equals("view", "overview")
         .equals("settings", json!(null));
+
+    // SEC-13. The same MFA session and company code in another tenant must
+    // resolve to its own directory, settings and roles, even with Alpha's UUID.
+    let other = unique_slug();
+    let other_host = format!("{other}.localhost");
+    eprintln!("second demo database erp_t_{other}");
+    provision(&app, &other).await;
+    for command in [
+        format!("identity:membership {email} {other} member"),
+        format!("organization:company {other} A Beta"),
+        format!("organization:unit {other} A HQ Bandung site"),
+        format!("organization:access {other} A {email} grant"),
+    ] {
+        app.command(&command).await.assert_successful();
+    }
+    for tenant in [&slug, &other] {
+        app.command(&format!("tenants:migrate --tenant {tenant}"))
+            .await
+            .assert_successful()
+            .assert_error_output_contains(&format!("Tenant `{tenant}`: 0 migration(s) ran."));
+    }
+    let switched = app
+        .post("/auth/tenants")
+        .with_cookies_from(&issued)
+        .form([("slug", &other)])
+        .await;
+    switched.assert_redirect_to("/auth/tenants");
+    app.get("/workspace/home")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .await
+        .assert_status(401);
+    let opened = app
+        .post("/auth/open")
+        .with_cookies_from(&switched)
+        .header("x-inertia", "true")
+        .await;
+    let ticket = opened.header("x-inertia-location").unwrap().split_once('#').unwrap().1;
+    let beta = app
+        .post("/workspace/enter")
+        .header("host", &other_host)
+        .form([("email", email), ("password", ticket)])
+        .await;
+    beta.assert_authenticated_as(&actor);
+    app.post("/workspace/company")
+        .header("host", &other_host)
+        .with_cookies_from(&beta)
+        .form([("company", &company)])
+        .await
+        .assert_status(404);
+    let directory = app
+        .get("/workspace/home")
+        .header("host", &other_host)
+        .with_cookies_from(&beta)
+        .await;
+    let page = directory.assert_inertia();
+    page.has_count("companies", 1).equals("companies.0.name", "Beta");
+    let beta_id = page.page().props["companies"][0]["id"].as_str().unwrap();
+    let selected_beta = app
+        .post("/workspace/company")
+        .header("host", &other_host)
+        .with_cookies_from(&beta)
+        .form([("company", beta_id)])
+        .await;
+    app.get("/workspace/home?view=settings")
+        .header("host", &other_host)
+        .with_cookies_from(&selected_beta)
+        .await
+        .assert_inertia()
+        .equals("current", beta_id)
+        .equals("locale", "id")
+        .equals("companies.0.currency", "IDR")
+        .equals("companies.0.timezone", "Asia/Jakarta")
+        .equals("navigation", json!(["overview", "organization"]))
+        .equals("settings", json!(null))
+        .has_count("units", 1)
+        .equals("units.0.name", "Bandung");
+    drop_tenant_database(&other).await;
     drop_tenant_database(&slug).await;
     Ok(())
 }
@@ -865,4 +943,52 @@ async fn settings_are_tenant_local_versioned_and_atomic(app: Application) -> lar
         drop_tenant_database(slug).await;
     }
     Ok(())
+}
+
+/// SEC-19/20. Reuse company and object IDs across tenants and vary only the active scope.
+#[laravel::test]
+async fn tenant_cache_keys_and_file_paths_fail_closed(app: Application) {
+    use erp_tenancy::contracts::{TenancyError, cache_key, file_path};
+    let company = uuid::Uuid::now_v7();
+    let other = uuid::Uuid::now_v7();
+    let object = uuid::Uuid::now_v7();
+    let mut scopes = Vec::new();
+    for slug in [unique_slug(), unique_slug()] {
+        provision(&app, &slug).await;
+        let tenant = find_by_slug(&slug.parse().unwrap()).await.unwrap().unwrap();
+        let id = tenant.id.as_uuid();
+        let keys = with_tenant(&tenant, async {
+            let key = cache_key(company, "reports", object).unwrap();
+            let path = file_path(company, "reports", object).unwrap();
+            assert!(key.starts_with(&format!("tenant:{id}:")));
+            assert!(path.starts_with(&format!("tenants/{id}/")));
+            assert_ne!(key, cache_key(other, "reports", object).unwrap());
+            assert_ne!(path, file_path(other, "reports", object).unwrap());
+            for invalid in ["", "..", "../escape", "a/b", r"a\b", "x:y", "%2f"] {
+                assert!(matches!(
+                    file_path(company, invalid, object),
+                    Err(TenancyError::InvalidNamespace)
+                ));
+                assert!(matches!(
+                    cache_key(company, invalid, object),
+                    Err(TenancyError::InvalidNamespace)
+                ));
+            }
+            (key, path)
+        })
+        .await
+        .unwrap();
+        scopes.push(keys);
+        assert!(matches!(
+            cache_key(company, "reports", object),
+            Err(TenancyError::NoTenant)
+        ));
+        assert!(matches!(
+            file_path(company, "reports", object),
+            Err(TenancyError::NoTenant)
+        ));
+        drop_tenant_database(&slug).await;
+    }
+    assert_ne!(scopes[0].0, scopes[1].0);
+    assert_ne!(scopes[0].1, scopes[1].1);
 }

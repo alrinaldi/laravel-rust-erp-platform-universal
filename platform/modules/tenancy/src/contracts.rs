@@ -5,7 +5,7 @@ use erp_kernel::ErrorCode;
 pub use crate::migrations::{set_tenant_migrations, tenant_migration_set};
 pub use crate::provisioning::{ProvisionRequest, Provisioned, provision};
 pub use crate::registry::{TenantRecord, TenantStatus, find_by_host, find_by_ids, find_by_slug, primary_host};
-pub use crate::scope::{current_tenant, identify_tenant, tenant_scope, with_tenant};
+pub use crate::scope::{cache_key, current_tenant, file_path, identify_tenant, tenant_scope, with_tenant};
 
 /// Module name as registered in module-deps.toml.
 pub const MODULE: &str = "tenancy";
@@ -29,6 +29,8 @@ pub enum TenancyError {
     NotActive(String),
     #[error("database of tenant `{expected}` reports tenant `{found}`")]
     WrongDatabase { expected: String, found: String },
+    #[error("invalid resource namespace")]
+    InvalidNamespace,
     #[error("no tenant in the current context")]
     NoTenant,
     #[error("configuration: {0}")]
@@ -45,6 +47,7 @@ impl TenancyError {
             Self::NotFound(_) => ErrorCode("tenancy.not_found"),
             Self::NotActive(_) => ErrorCode("tenancy.not_active"),
             Self::WrongDatabase { .. } => ErrorCode("tenancy.wrong_database"),
+            Self::InvalidNamespace => ErrorCode("tenancy.invalid_namespace"),
             Self::NoTenant => ErrorCode("tenancy.no_tenant"),
             Self::Configuration(_) => ErrorCode("tenancy.configuration"),
             Self::Framework(_) => ErrorCode("tenancy.framework"),
