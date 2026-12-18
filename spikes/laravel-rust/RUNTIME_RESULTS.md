@@ -51,12 +51,13 @@
 - **F3 — `DATABASE_URL` binds to whatever the default connection is.** Setting `DB_CONNECTION` to an unregistered name in `.env` alone does not fail closed: the framework creates that connection from `DATABASE_URL`. The fix (now in `src/config/database.rs`) registers the landlord explicitly from `LANDLORD_DATABASE_URL`, sets the default to `no_tenant_selected`, and names the landlord for sessions/cache/queue (`SESSION_CONNECTION`, `DB_CACHE_CONNECTION`, `DB_CACHE_LOCK_CONNECTION`, `DB_QUEUE_CONNECTION`, `DB_QUEUE_FAILED_CONNECTION`). Result: unscoped `migrate:status` → `connection no_tenant_selected isn't defined`; tenant pages and the queue still work.
 - **F4 — Use `laravel::task::spawn`, never raw `tokio::spawn`.** Raw Tokio tasks lose both the app context and the tenant scope (they panic on `db::manager()`).
 - **F5 — CSRF and validation behave as expected for Inertia forms**; decimal validation rule `decimal(min, max)` matches our money scales.
+- **F6 — Module crates (S8).** Framework auto-discovery covers only the app crate: a `#[command]` in a workspace crate was ignored until the crate shipped a `ServiceProvider` calling `app.discover(env!("CARGO_CRATE_NAME"))`, registered via `with_providers`. Then the module's command ran and its `#[job]` was processed by the worker. The module's tenant migration set merged with `Migrations::add` landed only in tenant DBs. Accessing a module's private internals from the app failed to compile (`module internal is private`). Code: `app/modules/probe/`.
 
 ## Still open
 | Scenario | Status |
 |---|---|
 | S6 | Global identity (landlord accounts + memberships, session regeneration on tenant switch) — design-level; build in M1 S3/S4 |
-| S8 | Module crates in a Cargo workspace with contract-only dependencies — pure Cargo/Rust, low risk; done in M1 S2 |
+| S8 | **Done (F6)**: module crate discovery via ServiceProvider, module jobs, module tenant migrations, private internals enforced by the compiler |
 | S10 | Measured (2 vCPU, Rust 1.97): **release cold build 11 min 42 s**, release binary **61.2 MB** (not stripped), idle RSS of `serve` **31.2 MB**. CI needs build caching; `cargo deny` wiring is part of T0.9 |
 | S2 | PostgreSQL 18 `uuidv7()` default (tested PG 16 only; app-side v7 works) |
 
