@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# CI for the Universal ERP Platform (docs/TESTING.md §4). Extends the laravel-rust scaffold workflow.
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+    run:
+        working-directory: platform
+
+jobs:
+    rust:
+        name: Rust (fmt, clippy, tests)
+        runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_PASSWORD: secret
+                    POSTGRES_DB: erp_landlord
+                ports: ['5432:5432']
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s --health-timeout 5s --health-retries 10
+            valkey:
+                image: valkey/valkey:8-alpine
+                ports: ['6379:6379']
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            DB_CONNECTION: landlord
+            LANDLORD_DATABASE_URL: postgres://postgres:secret@127.0.0.1:5432/erp_landlord
+            TENANT_DATABASE_URL: postgres://postgres:secret@127.0.0.1:5432/erp_t_{tenant}
+            REDIS_URL: redis://127.0.0.1:6379
+        steps:
+            - uses: actions/checkout@v7
+            - name: Install toolchain from rust-toolchain.toml
+              run: rustup show active-toolchain || rustup toolchain install
+            - name: Check formatting
+              run: cargo fmt --check
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: platform
+                  cache-on-failure: true
+            - name: Lint
+              run: cargo clippy --all-targets -- -D warnings
+            - name: Test
+              run: cargo test
+
+    frontend:
+        name: Frontend (types, lint, build)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+                  cache-dependency-path: platform/package-lock.json
+            - run: npm ci
+            - run: npm run types:check
+            - run: npm run check
+            - run: npm run build
+            - name: Audit (high and critical fail)
+              run: npm audit --audit-level=high --omit=dev
+
+    security:
+        name: Security (cargo-deny, secrets)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: EmbarkStudios/cargo-deny-action@v2
+              with:
+                  manifest-path: platform/Cargo.toml
+                  command: check advisories licenses bans sources
+            - uses: gitleaks/gitleaks-action@v2
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

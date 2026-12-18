@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Local services for development (docs/DEV_ENVIRONMENT.md). Start: docker compose -f deploy/compose.dev.yaml up -d
+services:
+    postgres:
+        image: postgres:18
+        environment:
+            POSTGRES_PASSWORD: secret
+            POSTGRES_DB: erp_landlord
+        ports: ['5432:5432']
+        volumes: ['pg:/var/lib/postgresql']
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U postgres']
+            interval: 5s
+            retries: 10
+    valkey:
+        image: valkey/valkey:8
+        ports: ['6379:6379']
+    mailpit:
+        image: axllent/mailpit
+        ports: ['1025:1025', '8025:8025']
+volumes:
+    pg: {}

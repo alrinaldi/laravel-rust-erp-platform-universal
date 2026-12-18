@@ -14,7 +14,20 @@ An open source, industry-agnostic ERP for SMEs through enterprises: on-premise-f
 ## Licence
 Platform core: AGPL-3.0-or-later. Extension SDK, templates and examples: Apache-2.0 (ADR-014).
 
-> **Status:** M0 (architecture definition). Laravel Rust is pre-1.0; implementation starts after the runtime spike in `spikes/laravel-rust/` passes.
+> **Status:** M1 — platform foundation in progress. M0 architecture approved; Laravel Rust runtime spike passed (`spikes/laravel-rust/`).
+
+## Quick start (development)
+Requirements: Rust ≥ 1.99 (rustup), Node.js 24 LTS, Docker, the Laravel CLI.
+
+```bash
+docker compose -f deploy/compose.dev.yaml up -d      # PostgreSQL 18, Valkey 8, Mailpit
+cd platform
+cp .env.example .env && cargo run -- key:generate
+npm ci && npm run build
+cargo run -- migrate --database landlord
+laravel dev                                          # or: cargo run -- serve
+cargo test                                           # needs the PostgreSQL service
+```
 
 ## Repository map
-`spikes/` technical spikes, including the Laravel Rust runtime spike (`spikes/laravel-rust/`).
+`platform/` Laravel Rust application (Cargo workspace) · `deploy/` local and deployment files · `.github/workflows/` CI · `spikes/` technical spikes (never imported by `platform/`).
