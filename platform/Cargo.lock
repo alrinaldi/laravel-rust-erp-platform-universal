@@ -1309,9 +1309,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "erp-kernel"
+version = "0.1.0"
+dependencies = [
+ "laravel-rust",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "uuid",
+]
+
+[[package]]
 name = "erp-platform"
 version = "0.1.0"
 dependencies = [
+ "erp-kernel",
+ "erp-tenancy",
  "laravel-rust",
  "mimalloc",
  "serde",
@@ -1319,6 +1332,21 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "erp-tenancy"
+version = "0.1.0"
+dependencies = [
+ "erp-kernel",
+ "laravel-rust",
+ "laravel-rust-database",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -4286,6 +4314,7 @@ version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "serde_core",
  "wasm-bindgen",

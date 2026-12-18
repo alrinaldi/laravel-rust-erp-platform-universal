@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "erp-tenancy"
+version = "0.1.0"
+description = "Tenancy bounded context: landlord registry, tenant databases, tenant scope (ADR-008)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+erp-kernel.workspace = true
+laravel-rust.workspace = true
+# Migrator for the tenant migration set is only public in the internal crate (spike F2).
+laravel_database.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true

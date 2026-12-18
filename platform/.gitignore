@@ -18,3 +18,6 @@
 /storage/framework/sessions/
 /target
 Thumbs.db
+
+# Python tool caches
+__pycache__/

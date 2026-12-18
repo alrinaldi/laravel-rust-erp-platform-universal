@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Allowed module -> module dependencies, derived from docs/CONTEXT_MAP.md §2 (crate = "erp-<name>").
+# erp-kernel is always allowed. Checked in CI by tools/check_module_deps.py.
+# Rules: acyclic (Cargo enforces), landlord modules never depend on tenant modules, only listed edges.
+
+[modules.tenancy]
+database = "landlord"
+allowed = []
+
+[modules.identity]
+database = "landlord"
+allowed = ["tenancy"]
+
+[modules.platformaudit]
+database = "landlord"
+allowed = []
+
+[modules.organization]
+database = "tenant"
+allowed = []
+
+[modules.authorization]
+database = "tenant"
+allowed = ["organization"]
+
+[modules.audit]
+database = "tenant"
+allowed = []
+
+[modules.configuration]
+database = "tenant"
+allowed = ["organization"]
+
+[modules.localization]
+database = "tenant"
+allowed = ["organization"]
+
+[modules.currency]
+database = "tenant"
+allowed = []
+
+[modules.masterdata]
+database = "tenant"
+allowed = ["organization", "currency"]
+
+[modules.numbering]
+database = "tenant"
+allowed = ["organization"]
+
+[modules.documents]
+database = "tenant"
+allowed = []
+
+[modules.notification]
+database = "tenant"
+allowed = ["localization"]
+
+[modules.workflow]
+database = "tenant"
+allowed = ["organization", "authorization", "notification"]
+
+[modules.integration]
+database = "tenant"
+allowed = []
+
+[modules.importexport]
+database = "tenant"
+allowed = ["authorization"]
+
+[modules.ledger]
+database = "tenant"
+allowed = ["organization", "currency", "numbering"]
+
+[modules.tax]
+database = "tenant"
+allowed = ["organization", "currency", "masterdata"]
+
+[modules.inventory]
+database = "tenant"
+allowed = ["organization", "masterdata", "numbering", "ledger"]
+
+[modules.procurement]
+database = "tenant"
+allowed = ["organization", "masterdata", "numbering", "workflow", "tax", "inventory"]
+
+[modules.payables]
+database = "tenant"
+allowed = ["organization", "masterdata", "numbering", "tax", "ledger", "procurement"]
+
+[modules.sales]
+database = "tenant"
+allowed = ["organization", "masterdata", "numbering", "workflow", "tax", "inventory"]
+
+[modules.receivables]
+database = "tenant"
+allowed = ["organization", "masterdata", "numbering", "tax", "ledger", "sales"]
+
+[modules.warehouse]
+database = "tenant"
+allowed = ["organization", "masterdata", "inventory"]
+
+[modules.quality]
+database = "tenant"
+allowed = ["organization", "masterdata", "inventory"]
+
+[modules.manufacturing]
+database = "tenant"
+allowed = ["organization", "masterdata", "numbering", "inventory", "quality", "ledger"]
+
+[modules.hr]
+database = "tenant"
+allowed = ["organization"]
+
+[modules.studio]
+database = "tenant"
+allowed = [] # defined in M5 (ADR-007: published contracts and extension points only)

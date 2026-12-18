@@ -41,7 +41,10 @@ jobs:
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DB_CONNECTION: landlord
             LANDLORD_DATABASE_URL: postgres://postgres:secret@127.0.0.1:5432/erp_landlord
-            TENANT_DATABASE_URL: postgres://postgres:secret@127.0.0.1:5432/erp_t_{tenant}
+            # {database} is filled with erp_t_<slug> by the tenancy module (ADR-008).
+            TENANT_DATABASE_URL: postgres://postgres:secret@127.0.0.1:5432/{database}
+            # Maintenance connection for CREATE DATABASE; outside the per-test transaction.
+            TENANCY_ADMIN_DATABASE_URL: postgres://postgres:secret@127.0.0.1:5432/postgres
             REDIS_URL: redis://127.0.0.1:6379
         steps:
             - uses: actions/checkout@v7
@@ -54,9 +57,13 @@ jobs:
                   workspaces: platform
                   cache-on-failure: true
             - name: Lint
-              run: cargo clippy --all-targets -- -D warnings
+              run: cargo clippy --workspace --all-targets -- -D warnings
+            - name: Module dependency rules (module-deps.toml)
+              run: |
+                  python3 -m unittest discover -s tools/tests
+                  python3 tools/check_module_deps.py
             - name: Test
-              run: cargo test
+              run: cargo test --workspace
 
     frontend:
         name: Frontend (types, lint, build)

@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//! M1 S3 — tenancy (ADR-008). Security test ids refer to docs/SECURITY_BASELINE.md §9.
+//! Needs PostgreSQL with TENANT_DATABASE_URL and TENANCY_ADMIN_DATABASE_URL (see .env.example).
+// Helpers outside #[test] functions are not covered by clippy.toml's allow-expect-in-tests.
+#![allow(clippy::expect_used)]
+use erp_tenancy::contracts::{find_by_slug, tenant_scope, with_tenant};
+use laravel::config::database::ConnectionConfig;
+use laravel::db::{self, AssertSqlSafe};
+use laravel::queue::{IntoMiddleware, Queueable, job};
+use laravel::testing::prelude::*;
+
+/// A fresh slug per test, so tests can run in parallel against real tenant databases.
+fn unique_slug() -> String {
+    let id = uuid::Uuid::now_v7().simple().to_string();
+    format!("t{}", &id[20..32])
+}
+
+async fn provision(app: &Application, slug: &str) {
+    app.command(&format!(
+        "tenants:provision {slug} --name Test --domain {slug}.localhost"
+    ))
+    .await
+    .assert_successful();
+}
+
+/// Tenant databases live outside the test transaction, so drop them explicitly.
+async fn drop_tenant_database(slug: &str) {
+    let url = std::env::var("TENANCY_ADMIN_DATABASE_URL").expect("TENANCY_ADMIN_DATABASE_URL");
+    let admin = db::manager()
+        .connect(ConnectionConfig::new(url))
+        .expect("admin connection");
+    let sql = format!("DROP DATABASE IF EXISTS \"erp_t_{slug}\" WITH (FORCE)");
+    admin
+        .query(AssertSqlSafe(sql))
+        .statement()
+        .await
+        .expect("drop tenant database");
+}
+
+#[laravel::test]
+async fn provisioning_creates_an_isolated_tenant_database(app: Application) {
+    let slug = unique_slug();
+    provision(&app, &slug).await;
+
+    let record = find_by_slug(&slug.parse().unwrap())
+        .await
+        .unwrap()
+        .expect("landlord record");
+    assert_eq!(record.database_name, format!("erp_t_{slug}"));
+
+    let tenant = db::connection(&format!("tenant_{slug}")).unwrap();
+    let identity: Option<String> = db::query!(tenant, "SELECT tenant_slug FROM tenancy_tenant_meta WHERE id = 1")
+        .scalar::<String>()
+        .await
+        .unwrap();
+    assert_eq!(identity.as_deref(), Some(slug.as_str()));
+
+    let landlord = db::connection("landlord").unwrap();
+    let absent: Option<bool> = db::query!(landlord, "SELECT to_regclass('public.tenancy_tenant_meta') IS NULL")
+        .scalar::<bool>()
+        .await
+        .unwrap();
+    assert_eq!(
+        absent,
+        Some(true),
+        "tenant tables must not exist in the landlord database"
+    );
+
+    app.command(&format!(
+        "tenants:provision {slug} --name Again --domain other-{slug}.localhost"
+    ))
+    .await
+    .assert_failed();
+    drop_tenant_database(&slug).await;
+}
+
+/// SEC-01, SEC-02, SEC-13: the tenant comes from the host via the landlord registry.
+#[laravel::test]
+async fn requests_are_scoped_to_the_tenant_of_their_host(app: Application) {
+    let (alpha, beta) = (unique_slug(), unique_slug());
+    provision(&app, &alpha).await;
+    provision(&app, &beta).await;
+
+    app.get("/tenant/up")
+        .header("host", format!("{alpha}.localhost"))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "tenant": alpha, "status": "ok" }));
+    app.get("/tenant/up")
+        .header("host", format!("{beta}.localhost:8000"))
+        .await
+        .assert_ok()
+        .assert_json(json!({ "tenant": beta, "status": "ok" }));
+    app.get("/tenant/up")
+        .header("host", "unknown.localhost")
+        .await
+        .assert_status(404);
+    app.get("/tenant/up?tenant=".to_owned() + &alpha)
+        .await
+        .assert_status(404);
+
+    drop_tenant_database(&alpha).await;
+    drop_tenant_database(&beta).await;
+}
+
+/// A database whose identity row names another tenant is never served.
+#[laravel::test]
+async fn a_database_that_belongs_to_another_tenant_is_rejected(app: Application) {
+    let slug = unique_slug();
+    provision(&app, &slug).await;
+    // Use the registered connection: the test harness keeps each connection's writes in the test
+    // transaction, so a separate session would not see the tenant tables.
+    let tenant = db::connection(&format!("tenant_{slug}")).unwrap();
+    tenant
+        .query("UPDATE tenancy_tenant_meta SET tenant_slug = 'someoneelse' WHERE id = 1")
+        .statement()
+        .await
+        .unwrap();
+
+    app.get("/tenant/up")
+        .header("host", format!("{slug}.localhost"))
+        .await
+        .assert_status(404);
+    drop_tenant_database(&slug).await;
+}
+
+#[derive(Queueable)]
+struct WhoAmI {
+    expected: String,
+}
+
+#[job]
+impl WhoAmI {
+    fn middleware(&self) -> impl IntoMiddleware {
+        tenant_scope
+    }
+
+    async fn handle(self) -> laravel::Result<()> {
+        let seen = db::query!("SELECT tenant_slug FROM tenancy_tenant_meta WHERE id = 1")
+            .scalar::<String>()
+            .await?;
+        if seen.as_deref() == Some(self.expected.as_str()) {
+            Ok(())
+        } else {
+            Err(laravel::Error::msg(format!(
+                "job ran in {seen:?}, expected {}",
+                self.expected
+            )))
+        }
+    }
+}
+
+/// SEC-17, SEC-18: jobs run in the dispatching tenant's database; without a tenant they fail.
+#[laravel::test]
+async fn jobs_run_in_their_tenant_and_fail_without_one(app: Application) {
+    let slug = unique_slug();
+    provision(&app, &slug).await;
+    let record = find_by_slug(&slug.parse().unwrap()).await.unwrap().unwrap();
+
+    let inside = with_tenant(&record, async { WhoAmI { expected: slug.clone() }.dispatch().await })
+        .await
+        .unwrap();
+    assert!(inside.is_ok(), "job inside the tenant scope: {inside:?}");
+
+    assert!(
+        erp_tenancy::contracts::current_tenant().is_none(),
+        "with_tenant must restore the context"
+    );
+    let outside = WhoAmI { expected: slug.clone() }.dispatch().await;
+    assert!(outside.is_err(), "a job without a tenant must fail");
+
+    drop(app);
+    drop_tenant_database(&slug).await;
+}
+
+/// The real configuration (no test override of DB_CONNECTION): queries outside a tenant scope fail.
+fn fail_closed_app() -> Application {
+    app::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_envs([
+            ("APP_ENV", "testing"),
+            ("DB_CONNECTION", "no_tenant_selected"),
+            ("CACHE_STORE", "memory"),
+            ("SESSION_DRIVER", "memory"),
+            ("QUEUE_CONNECTION", "sync"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = fail_closed_app)]
+async fn unscoped_queries_fail_closed() {
+    let result = db::query!("SELECT 1").scalar::<i32>().await;
+    assert!(
+        result.is_err(),
+        "a query outside any tenant scope must not reach a database"
+    );
+    assert!(
+        db::connection("landlord").is_ok(),
+        "the landlord stays reachable by name"
+    );
+}

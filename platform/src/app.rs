@@ -9,7 +9,12 @@ use crate::routes;
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
+    erp_tenancy::contracts::set_tenant_migrations(tenant_migrations);
     Application::configure()
+        // Module providers, in dependency order (docs/CONTEXT_MAP.md). Each calls `discover`.
+        .with_providers(|providers| {
+            providers.add(erp_tenancy::TenancyServiceProvider);
+        })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
@@ -32,4 +37,10 @@ pub fn configure() -> ApplicationBuilder {
 
 pub fn create() -> Application {
     configure().create()
+}
+
+/// Every tenant module's migration set, run on each tenant database by `tenants:migrate`
+/// (Tenancy adds its own). Add a module here when it is created (tools/new-module.sh).
+fn tenant_migrations() -> Vec<laravel::db::Migrations> {
+    Vec::new()
 }
