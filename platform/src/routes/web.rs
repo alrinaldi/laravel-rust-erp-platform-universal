@@ -10,6 +10,7 @@ pub fn routes(route: &mut Router) {
         .middleware(erp_tenancy::contracts::identify_tenant)
         .group(|route| {
             route.get("/home", crate::http::handlers::workspace::show);
+            route.post("/roles", crate::http::handlers::workspace::assign);
             route.post("/company", crate::http::handlers::workspace::select);
         });
 

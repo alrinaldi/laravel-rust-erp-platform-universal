@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 erp-kernel = { path = "crates/erp-kernel" }
 erp-tenancy = { path = "modules/tenancy" }
+erp-authorization = { path = "modules/authorization" }
 erp-organization = { path = "modules/organization" }
 erp-identity = { path = "modules/identity" }
 # Laravel Rust is pre-1.0: exact pins, upgraded deliberately (ADR-015).
@@ -62,6 +63,7 @@ workspace = true
 erp-kernel.workspace = true
 erp-tenancy.workspace = true
 erp-identity.workspace = true
+erp-authorization.workspace = true
 erp-organization.workspace = true
 uuid.workspace = true
 laravel-rust.workspace = true

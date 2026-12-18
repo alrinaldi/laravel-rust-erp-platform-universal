@@ -204,6 +204,8 @@ async fn exchange(auth: Auth<User>, session: Session, input: ValidRequest<Ticket
 }
 
 pub struct Workspace {
+    pub tenant: Uuid,
+    pub verified: bool,
     pub user_id: u64,
     pub name: String,
     pub selector: String,
@@ -240,6 +242,8 @@ pub async fn authorize_workspace(auth: Auth<User>, session: &Session, request: &
         .map_err(|_| laravel::abort(503))?
         .to_string();
     Ok(Workspace {
+        tenant,
+        verified: session.has("verified_factor"),
         user_id: uid,
         name,
         selector,

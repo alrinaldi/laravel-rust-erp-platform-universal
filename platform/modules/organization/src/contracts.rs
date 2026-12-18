@@ -7,5 +7,5 @@ pub const MODULE: &str = "organization";
 
 /// Which database this module's tables live in.
 pub const DATABASE: &str = "tenant";
-pub use crate::administration::{create_company, create_unit, rename_unit, set_access};
-pub use crate::directory::{Company, Unit, companies, units};
+pub use crate::administration::{create_company, create_unit, rename_unit};
+pub use crate::directory::{Company, Unit, companies, company_id, lock_company, site_id, units};

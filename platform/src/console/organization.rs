@@ -37,12 +37,33 @@ async fn rename(slug: String, company: String, code: String, name: String, versi
 
 /// Grant or revoke company directory access for a global account.
 #[command("organization:access")]
-async fn access(slug: String, company: String, email: String, action: String) -> laravel::Result<()> {
+async fn access(
+    slug: String,
+    company: String,
+    email: String,
+    action: String,
+    #[arg(long, default_value = "reader")] role: String,
+    #[arg(long)] site: Option<String>,
+) -> laravel::Result<()> {
     let grant = match action.as_str() {
         "grant" => true,
         "revoke" => false,
         _ => return Err(laravel::abort(422)),
     };
-    let user = erp_identity::contracts::account(&email).await?;
-    scoped(slug, org::set_access(&company, user, grant)).await
+
+    use erp_authorization::contracts::{Role, operator_change};
+    let role = Role::parse(&role)?;
+    let tenant = find_by_slug(&slug.parse().map_err(|_| laravel::abort(422))?)
+        .await?
+        .ok_or_else(|| laravel::abort(404))?;
+    let user = if grant {
+        let member = erp_identity::contracts::member_id(tenant.id.as_uuid(), &email).await?;
+        if role != Role::Reader {
+            erp_identity::contracts::require_enrollment(member).await?;
+        }
+        member
+    } else {
+        erp_identity::contracts::account(&email).await?
+    };
+    with_tenant(&tenant, operator_change(&company, site.as_deref(), user, role, grant)).await?
 }

@@ -78,31 +78,3 @@ pub async fn rename_unit(company: &str, code: &str, name: &str, version: i32) ->
         Ok(())
     }).await
 }
-
-pub async fn set_access(company: &str, user: u64, grant: bool) -> laravel::Result<()> {
-    db::transaction(async |tx| {
-        let company_id = db::query!(tx, "SELECT id FROM org_companies WHERE code={company} FOR UPDATE")
-            .scalar::<Uuid>()
-            .await?
-            .ok_or_else(|| laravel::abort(404))?;
-        if grant {
-            let id = Uuid::now_v7();
-            db::query!(
-                tx,
-                "INSERT INTO org_company_grants(id,company_id,user_id) VALUES({id},{company_id},{user})
-                ON CONFLICT(user_id,company_id) DO NOTHING"
-            )
-            .statement()
-            .await?;
-        } else {
-            db::query!(
-                tx,
-                "DELETE FROM org_company_grants WHERE company_id={company_id} AND user_id={user}"
-            )
-            .delete()
-            .await?;
-        }
-        Ok(())
-    })
-    .await
-}

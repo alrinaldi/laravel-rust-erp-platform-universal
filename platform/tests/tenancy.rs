@@ -325,7 +325,20 @@ async fn workspace_tickets_and_cookies_are_scoped_to_one_host(app: Application) 
         .equals("current", &ac)
         .has_count("units", 2)
         .equals("units.0.name", "Jakarta")
-        .equals("units.1.depth", 1);
+        .equals("units.1.depth", 1)
+        .has_count("delegation", 0)
+        .equals("assignments", json!(null));
+    app.post("/workspace/roles")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .form([
+            ("company", ac.as_str()),
+            ("email", email),
+            ("role", "manager"),
+            ("action", "grant"),
+        ])
+        .await
+        .assert_status(403);
     app.command(&format!("organization:access {a} AC {email} revoke"))
         .await
         .assert_successful();
@@ -426,4 +439,182 @@ async fn company_tree_enforces_parent_scope_and_version(app: Application) -> lar
     .await?;
     drop_tenant_database(&slug).await;
     result
+}
+
+/// SEC-12/15/16. No membership shortcut, no implicit descendants across a site boundary.
+#[laravel::test]
+async fn delegation_is_limited_to_the_assigners_permissions_and_site(app: Application) -> laravel::Result<()> {
+    use erp_authorization::contracts::{Actor, Role, change, directory, operator_change};
+    use erp_organization::contracts as org;
+    let slug = unique_slug();
+    provision(&app, &slug).await;
+    let record = find_by_slug(&slug.parse().unwrap()).await?.unwrap();
+    let result = with_tenant(&record, async {
+        let actor = Actor {
+            user: 1,
+            verified: true,
+        };
+        let recipient = Actor {
+            user: 2,
+            verified: false,
+        };
+        org::create_company("A", "Alpha", "UTC", "USD").await?;
+        org::create_company("B", "Beta", "UTC", "USD").await?;
+        let a = org::company_id("A").await?;
+        let b = org::company_id("B").await?;
+        org::create_unit("A", "HQ", "Headquarters", "site", None).await?;
+        org::create_unit("A", "WH", "Warehouse", "warehouse", Some("HQ".into())).await?;
+        org::create_unit("A", "SUB", "Separate", "site", Some("HQ".into())).await?;
+        org::create_unit("B", "HQ", "Other", "site", None).await?;
+        let hq = Some("HQ");
+        assert!(directory(actor, Some(a)).await?.companies.is_empty());
+        operator_change("A", hq, actor.user, Role::Delegator, true).await?;
+        assert!(change(actor, a, hq, 2, Role::Manager, true).await.is_err());
+        assert!(change(actor, a, None, 2, Role::Reader, true).await.is_err());
+        assert!(change(actor, a, Some("SUB"), 2, Role::Reader, true).await.is_err());
+        assert!(change(actor, b, hq, 2, Role::Reader, true).await.is_err());
+        assert!(
+            change(
+                Actor {
+                    verified: false,
+                    ..actor
+                },
+                a,
+                hq,
+                2,
+                Role::Reader,
+                true
+            )
+            .await
+            .is_err()
+        );
+        assert!(directory(recipient, Some(a)).await?.companies.is_empty());
+        for _ in 0..2 {
+            change(actor, a, hq, 2, Role::Reader, true).await?;
+        }
+        let visible = directory(recipient, Some(a)).await?;
+        assert_eq!(
+            visible.units.iter().map(|u| u.code.as_str()).collect::<Vec<_>>(),
+            ["HQ", "WH"]
+        );
+        assert!(visible.delegation.is_empty());
+        assert!(visible.assignments.is_none());
+        assert!(directory(recipient, Some(b)).await?.units.is_empty());
+        operator_change("A", hq, actor.user, Role::Manager, true).await?;
+        operator_change("A", None, 3, Role::Manager, true).await?;
+        let manager = directory(actor, Some(a)).await?;
+        assert_eq!(manager.assignments.unwrap().len(), 3);
+        assert_eq!(manager.delegation.len(), 1);
+        change(actor, a, hq, 2, Role::Reader, false).await?;
+        assert!(directory(recipient, Some(a)).await?.companies.is_empty());
+        operator_change("A", hq, 1, Role::Manager, false).await?;
+        operator_change("A", hq, 1, Role::Delegator, false).await?;
+        assert!(change(actor, a, hq, 2, Role::Reader, true).await.is_err());
+        Ok::<(), laravel::Error>(())
+    })
+    .await?;
+    drop_tenant_database(&slug).await;
+    result
+}
+
+/// SEC-15 through the real host-bound, MFA-verified workspace, including a forged role.
+#[laravel::test]
+async fn verified_delegator_can_only_grant_permitted_roles(app: Application) -> laravel::Result<()> {
+    use totp_rs::{Algorithm, Secret, TOTP};
+    let actor = app::models::User::factory().create().await?;
+    let target = app::models::User::factory().create().await?;
+    let email = actor.email.as_str();
+    let slug = unique_slug();
+    let host = format!("{slug}.localhost");
+    eprintln!("role test database erp_t_{slug}");
+    provision(&app, &slug).await;
+    for member in [email, target.email.as_str()] {
+        app.command(&format!("identity:membership {member} {slug} member"))
+            .await
+            .assert_successful();
+    }
+    app.command(&format!("organization:company {slug} A Alpha UTC USD"))
+        .await
+        .assert_successful();
+    let grant = format!("organization:access {slug} A {email} grant --role delegator");
+    app.command(&grant).await.assert_failed();
+    let start = app
+        .post("/auth/login")
+        .form([("email", email), ("password", "password"), ("enroll", "true")])
+        .await;
+    let setup = app.get("/auth/mfa").with_cookies_from(&start).await;
+    let key = setup.assert_inertia().page().flash["setupKey"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let totp = TOTP::new(Algorithm::SHA1, 6, 0, 30, Secret::Encoded(key).to_bytes().unwrap()).unwrap();
+    let code = totp.generate(laravel::now().timestamp().as_second() as u64);
+    let login = app
+        .post("/auth/mfa")
+        .with_cookies_from(&start)
+        .form([("password", code.as_str())])
+        .await;
+    app.command(&grant).await.assert_successful();
+    let selected = app
+        .post("/auth/tenants")
+        .with_cookies_from(&login)
+        .form([("slug", &slug)])
+        .await;
+    let issued = app
+        .post("/auth/open")
+        .with_cookies_from(&selected)
+        .header("x-inertia", "true")
+        .await;
+    let ticket = issued.header("x-inertia-location").unwrap().split_once('#').unwrap().1;
+    let workspace = app
+        .post("/workspace/enter")
+        .header("host", &host)
+        .form([("email", email), ("password", ticket)])
+        .await;
+    let tenant = db::connection(&format!("tenant_{slug}"))?;
+    let company = db::query!(tenant, "SELECT id FROM org_companies")
+        .scalar::<uuid::Uuid>()
+        .await?
+        .unwrap()
+        .to_string();
+    let chosen = app
+        .post("/workspace/company")
+        .header("host", &host)
+        .with_cookies_from(&workspace)
+        .form([("company", &company)])
+        .await;
+    app.get("/workspace/home")
+        .header("host", &host)
+        .with_cookies_from(&chosen)
+        .await
+        .assert_inertia()
+        .equals("delegation.0.roles", json!(["reader", "delegator"]));
+    for (role, action, count) in [("manager", "grant", 0), ("reader", "grant", 1), ("reader", "revoke", 0)] {
+        let response = app
+            .post("/workspace/roles")
+            .header("host", &host)
+            .with_cookies_from(&chosen)
+            .form([
+                ("company", company.as_str()),
+                ("role", role),
+                ("email", target.email.as_str()),
+                ("action", action),
+                ("site", ""),
+            ])
+            .await;
+        if role == "manager" {
+            response.assert_status(403);
+        } else {
+            response.assert_redirect_to("/workspace/home");
+        }
+        let user = target.id;
+        assert_eq!(
+            db::query!(tenant, "SELECT count(*) FROM iam_role_assignments WHERE user_id={user}")
+                .scalar::<i64>()
+                .await?,
+            Some(count)
+        );
+    }
+    drop_tenant_database(&slug).await;
+    Ok(())
 }

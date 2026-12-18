@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[package]
+name = "erp-authorization"
+version = "0.1.0"
+description = "Authorization bounded context (docs/CONTEXT_MAP.md, database: tenant)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Allowed module dependencies are listed in module-deps.toml and checked in CI.
+erp-organization.workspace = true
+laravel-rust.workspace = true
+serde.workspace = true
+uuid.workspace = true

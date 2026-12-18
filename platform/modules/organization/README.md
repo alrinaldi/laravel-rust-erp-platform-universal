@@ -14,4 +14,4 @@ cargo run -- organization:rename demo AC WH1 "Central Warehouse" 0
 
 Open the workspace and select AC. The directory displays the unit version used by the rename command. Stale versions fail. Parent codes resolve within the company and cannot be changed after creation. Codes are case-sensitive. Company creation checks the PostgreSQL timezone catalog and the three-letter uppercase currency format. Currency catalog validation belongs to S9.
 
-Use `cargo run -- organization:access demo AC owner@example.com revoke` to remove directory access. Grants are independent of tenant membership. Revoke both when offboarding to prevent a restored membership from recovering old grants. A valid workspace session and a current company grant are required for every directory read. This interim grant covers only directory viewing until S6. Organization changes are CLI-only.
+The access command defaults to the company-wide reader role. Use `cargo run -- organization:access demo AC owner@example.com revoke` to remove that specific role. See [workspace authorization](../authorization/README.md) for site scopes, elevated roles and offboarding. Organization changes remain CLI-only.

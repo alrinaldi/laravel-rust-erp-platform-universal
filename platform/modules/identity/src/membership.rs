@@ -103,3 +103,23 @@ pub(crate) async fn set_policy(user: u64, tenant: Uuid, required: bool) -> larav
     })
     .await
 }
+
+pub async fn member_id(tenant: Uuid, email: &str) -> laravel::Result<u64> {
+    let db = db::connection(DATABASE)?;
+    let email = email.trim().to_lowercase();
+    db::query!(
+        db,
+        "SELECT u.id FROM users u JOIN identity_memberships m ON u.id=m.user_id
+        WHERE m.tenant_id={tenant} AND m.revoked_at IS NULL AND u.email={email}"
+    )
+    .scalar::<u64>()
+    .await?
+    .ok_or_else(|| laravel::abort(404))
+}
+
+pub async fn require_enrollment(user: u64) -> laravel::Result<()> {
+    if crate::mfa::factor_id(user).await?.is_none() {
+        return Err(laravel::abort(403));
+    }
+    Ok(())
+}
