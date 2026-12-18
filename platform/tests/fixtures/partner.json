@@ -1,0 +1,8 @@
+{
+    "code": "BP01",
+    "name": "Mitra Contoh",
+    "customer": { "net_days": 30 },
+    "supplier": { "net_days": 0 },
+    "billing": { "street": "Jalan Contoh 1", "city": "Bandung", "postal_code": "00123", "country": "ID" },
+    "shipping": { "street": "Jalan Contoh 2", "city": "Jakarta", "country": "ID" }
+}

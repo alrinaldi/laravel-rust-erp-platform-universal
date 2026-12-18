@@ -15,11 +15,17 @@ pub const CATALOGUE: &[&str] = &[
     "org.unit.created",
     "org.unit.changed",
     "md.item.created",
+    "md.partner.created",
     "cfg.setting.changed",
     "security.access_denied",
 ];
 
 pub enum Event<'a> {
+    Partner {
+        id: Uuid,
+        customer_days: Option<i32>,
+        supplier_days: Option<i32>,
+    },
     Item {
         id: Uuid,
         code: &'a str,
@@ -59,6 +65,16 @@ pub async fn write(tx: &mut Transaction<'_>, company: Uuid, event: Event<'_>) ->
         after: None,
     };
     match event {
+        Event::Partner {
+            id,
+            customer_days,
+            supplier_days,
+        } => {
+            row.event = "md.partner.created";
+            row.subject = "partner";
+            row.id = Some(id.to_string());
+            row.after = Some(json!({"customer_days":customer_days,"supplier_days":supplier_days}));
+        }
         Event::Item {
             id,
             code,

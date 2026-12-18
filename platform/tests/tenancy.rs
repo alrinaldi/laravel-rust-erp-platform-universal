@@ -1151,3 +1151,132 @@ async fn item_registration_is_scoped_replayable_and_atomic(app: Application) -> 
     }
     Ok(())
 }
+
+#[laravel::test]
+async fn business_partners_are_scoped_replayable_and_atomic(app: Application) -> laravel::Result<()> {
+    let (a, b) = (unique_slug(), unique_slug());
+    eprintln!("partner test databases erp_t_{a} erp_t_{b}");
+    for slug in [&a, &b] {
+        provision(&app, slug).await;
+        app.command(&format!("organization:company {slug} HQ Main"))
+            .await
+            .assert_successful();
+    }
+    app.command(&format!("organization:company {a} BR Branch"))
+        .await
+        .assert_successful();
+    let key = uuid::Uuid::now_v7();
+    let create = format!("masterdata:create-partner {a} HQ tests/fixtures/partner.json {key}");
+    app.command(&create).await.assert_successful();
+    let conn = db::connection(&format!("tenant_{a}"))?;
+    let id = db::query!(conn, "SELECT id FROM md_partners")
+        .scalar::<uuid::Uuid>()
+        .await?
+        .unwrap();
+    app.command(&create)
+        .await
+        .assert_successful()
+        .assert_output_contains(&id.to_string());
+    app.command(&create.replace("partner.json", "supplier.json"))
+        .await
+        .assert_failed();
+    app.command(&create.replace(&key.to_string(), &uuid::Uuid::now_v7().to_string()))
+        .await
+        .assert_failed();
+    app.command(&format!("masterdata:partner {a} HQ BP01"))
+        .await
+        .assert_successful()
+        .assert_output_contains(r#""customer":{"net_days":30}"#)
+        .assert_output_contains(r#""supplier":{"net_days":0}"#)
+        .assert_output_contains("Bandung")
+        .assert_output_contains("Jakarta")
+        .assert_output_contains(r#""postal_code":"00123""#);
+    for scope in [format!("{a} BR"), format!("{b} HQ")] {
+        app.command(&format!("masterdata:partner {scope} BP01"))
+            .await
+            .assert_failed();
+        app.command(&format!(
+            "masterdata:create-partner {scope} tests/fixtures/supplier.json {key}"
+        ))
+        .await
+        .assert_successful();
+        app.command(&format!("masterdata:partner {scope} BP01"))
+            .await
+            .assert_successful()
+            .assert_output_contains("Pemasok Contoh")
+            .assert_output_contains(r#""customer":null"#)
+            .assert_output_contains(r#""billing":null"#)
+            .assert_output_missing("Bandung");
+    }
+    let error = db::query!(
+        conn,
+        "INSERT INTO md_partner_addresses(company_id,partner_id,kind,street,city,country)
+        SELECT c.id,p.id,'billing','Street','City','ID' FROM org_companies c CROSS JOIN md_partners p
+        WHERE c.code='HQ' AND p.name='Pemasok Contoh'"
+    )
+    .statement()
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("fk_md_partner_addresses__partner"),
+        "{error}"
+    );
+    app.command(&format!("organization:company {a} TX Rollback"))
+        .await
+        .assert_successful();
+    db::query!(
+        conn,
+        "ALTER TABLE int_outbox_events ADD CONSTRAINT reject_partner CHECK(event_type<>'md.partner.created') NOT VALID"
+    )
+    .statement()
+    .await?;
+    app.command(&create.replace(" HQ ", " TX ")).await.assert_failed();
+    app.command(&format!("masterdata:partner {a} TX BP01"))
+        .await
+        .assert_failed();
+    assert_eq!(
+        db::query!(conn, "SELECT count(*) FROM md_partners")
+            .scalar::<i64>()
+            .await?,
+        Some(2)
+    );
+    assert_eq!(
+        db::query!(conn, "SELECT count(*) FROM md_partner_addresses")
+            .scalar::<i64>()
+            .await?,
+        Some(2)
+    );
+    assert_eq!(
+        db::query!(
+            conn,
+            "SELECT count(*) FROM audit_events WHERE event_type='md.partner.created'"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(2)
+    );
+    assert_eq!(
+        db::query!(conn, "SELECT count(*) FROM int_outbox_events")
+            .scalar::<i64>()
+            .await?,
+        Some(2)
+    );
+    assert_eq!(
+        db::query!(
+            conn,
+            "SELECT count(*) FROM int_outbox_events e
+        JOIN md_partners p ON e.company_id=p.company_id AND e.payload->>'partner_id'=p.id::text
+        JOIN audit_events a ON a.subject_id=p.id::text AND a.correlation_id=e.correlation_id
+          AND a.company_id=p.company_id AND a.tenant_id=e.tenant_id AND a.event_type=e.event_type
+        WHERE e.schema_version=1 AND e.event_type='md.partner.created'
+          AND a.after_state=jsonb_build_object('customer_days',p.customer_days,'supplier_days',p.supplier_days)
+          AND e.payload=a.after_state || jsonb_build_object('partner_id',p.id,'lock_version',0)"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(2)
+    );
+    drop_tenant_database(&a).await;
+    drop_tenant_database(&b).await;
+    Ok(())
+}

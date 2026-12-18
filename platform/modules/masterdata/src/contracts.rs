@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 pub use crate::items::{Item, Registration, item, register};
+pub use crate::partners::{Address, Partner, PartnerData, PaymentTerms, partner, register_partner};
 use erp_kernel::{Decimal, Quantity, UomCode};
 use laravel::db;
 use serde::Serialize;

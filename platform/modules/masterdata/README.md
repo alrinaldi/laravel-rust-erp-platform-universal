@@ -40,3 +40,25 @@ Supply a fresh non-nil UUID for every creation request. Keep it for retries. The
 The application command commits the item, audit and [integration event](../integration/README.md) together. Consumers can query `erp_masterdata::contracts::item` with an authorized company UUID and exact code in a tenant scope. The public query does not grant access by itself. There is no HTTP write route in this slice.
 
 Run `cargo test --test tenancy item_registration` for company and tenant isolation, retries, conflicts, event contents and rollback on a failed outbox insert.
+
+## Business partners
+
+A partner belongs to one company. The same code and creation key may be used independently in another company or tenant. A single record can represent a customer, supplier or both. Its optional billing and shipping addresses share the partner's company through a composite foreign key.
+
+After applying the tenant migrations, run these commands from `platform/` as a trusted operator. The example assumes tenant `demo` and company `AC`.
+
+```sh
+cargo run -- masterdata:create-partner demo AC tests/fixtures/partner.json 019b1111-0000-7000-8000-000000000003
+cargo run -- masterdata:partner demo AC BP01
+```
+
+The [example file](../../tests/fixtures/partner.json) assigns 30 calendar days from the invoice date to the customer role and immediate payment to the supplier role. A missing or null role means the role is absent. Zero days is a valid term. Each assigned role needs an integer `net_days` from 0 to 9999. This slice records the terms. Invoice due date calculation belongs to the transaction using those terms.
+
+- Use a local JSON file of at most 16 KiB. Protect real files and query output because both may contain personal information. Unknown fields are rejected.
+- Provide a code of 1–32 uppercase ASCII letters, digits, underscores or hyphens, and a nonblank name of up to 200 characters.
+- Each supplied address requires street, city and a two-letter uppercase country code. Only country code syntax is checked. Keep optional postal codes as strings to preserve leading zeros.
+- Use a new non-nil UUID for each creation. Repeating the key with identical parsed data returns the original partner UUID. Changing any field, including an address, conflicts. Reusing the code with another key also conflicts.
+
+The CLI supports creation and lookup. For application queries, call `erp_masterdata::contracts::partner` in the active tenant with an already authorized company UUID and code. Registration writes the partner, addresses, audit and [outbox event](../integration/README.md) in one transaction. No name or address is copied into the event or audit.
+
+Run `cargo test --test tenancy business_partners` against disposable PostgreSQL databases for scope, replay, payment terms, address constraints and rollback coverage.

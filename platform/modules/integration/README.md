@@ -19,3 +19,16 @@ An initial registration emits one event with the same correlation ID as its audi
 ```
 
 This slice persists events only. Delivery, retry state, dead letters and consumer deduplication are pending. Keep any future mutable delivery state separate from the event body.
+
+## md.partner.created v1
+
+One event per successful company partner registration. Each role has its own payment term in calendar days. A null value means the role is absent. Zero means due on the invoice date. Consumers needing personal details must resolve the ID under company authorization.
+
+```json
+{
+  "partner_id": "019b1111-0000-7000-8000-000000000004",
+  "customer_days": 30,
+  "supplier_days": 0,
+  "lock_version": 0
+}
+```

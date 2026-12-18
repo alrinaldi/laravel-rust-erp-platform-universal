@@ -27,6 +27,7 @@ fn catalogue_v1_is_unique_and_covers_security_events() {
         "iam.role.unassigned",
         "org.company.created",
         "cfg.setting.changed",
+        "md.partner.created",
         "security.access_denied",
     ] {
         assert!(tenant.contains(&name));

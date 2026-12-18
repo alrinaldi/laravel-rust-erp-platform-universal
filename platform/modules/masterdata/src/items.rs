@@ -50,16 +50,7 @@ pub async fn register(
     unit: &UomCode,
     key: Uuid,
 ) -> laravel::Result<Registration> {
-    if key.is_nil()
-        || code.is_empty()
-        || code.len() > 32
-        || !code
-            .bytes()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'))
-        || name.trim().is_empty()
-        || name.chars().count() > 200
-        || name.chars().any(char::is_control)
-    {
+    if key.is_nil() || !crate::valid_code(code) || !crate::valid_text(name, 200) {
         return Err(laravel::abort(422));
     }
     let unit = unit.as_str();

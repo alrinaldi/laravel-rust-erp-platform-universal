@@ -1,0 +1,5 @@
+{
+    "code": "BP01",
+    "name": "Pemasok Contoh",
+    "supplier": { "net_days": 14 }
+}
