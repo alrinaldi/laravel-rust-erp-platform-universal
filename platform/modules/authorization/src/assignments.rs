@@ -38,6 +38,7 @@ pub struct Delegation {
 }
 
 pub struct Directory {
+    pub can_manage_documents: bool,
     pub can_configure: bool,
     pub companies: Vec<org::Company>,
     pub current: Option<Uuid>,
@@ -73,6 +74,8 @@ pub async fn directory(actor: Actor, selected: Option<Uuid>) -> laravel::Result<
     let companies = org::companies(&access.visible_companies()).await?;
     let current = selected.filter(|id| companies.iter().any(|c| c.id == *id));
     let mut result = Directory {
+        can_manage_documents: current
+            .is_some_and(|company| access.can(Permission::ManageDocuments, Scope { company, site: None })),
         can_configure: current
             .is_some_and(|company| access.can(Permission::ChangeSettings, Scope { company, site: None })),
         companies,

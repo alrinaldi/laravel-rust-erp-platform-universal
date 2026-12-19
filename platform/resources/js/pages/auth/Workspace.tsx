@@ -213,6 +213,13 @@ export default function Workspace(props: WorkspaceProps) {
     const active = props.companies.find((c) => c.id === props.current);
     return (
         <AppLayout data={data} locale={locale} toggle={toggle}>
+            {props.view === 'overview' && props.can_manage_documents && (
+                <div className="mb-4">
+                    <Link href="/workspace/notifications">
+                        {locale === 'id' ? 'Notifikasi dokumen' : 'Document notifications'}
+                    </Link>
+                </div>
+            )}
             {props.view === 'overview' && (
                 <CompanyBanner
                     date={props.business_date && formatBusinessDate(props.business_date, locale)}

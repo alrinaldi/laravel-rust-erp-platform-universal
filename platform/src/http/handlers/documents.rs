@@ -12,7 +12,7 @@ use laravel::{
 };
 use uuid::Uuid;
 
-async fn access(auth: Auth<User>, session: &Session, request: &Request) -> laravel::Result<Access> {
+pub(super) async fn access(auth: Auth<User>, session: &Session, request: &Request) -> laravel::Result<Access> {
     let workspace = authorize_workspace(auth, session, request).await?;
     let company = session
         .get::<Uuid>("selected_company")

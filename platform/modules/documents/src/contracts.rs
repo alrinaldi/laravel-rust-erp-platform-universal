@@ -183,7 +183,7 @@ pub async fn set_hold(
     id: Uuid,
     version: i32,
     hold: bool,
-) -> laravel::Result<bool> {
+) -> laravel::Result<Option<u64>> {
     let previous = db::query!(
         tx,
         "SELECT legal_hold FROM doc_attachments
@@ -193,16 +193,17 @@ pub async fn set_hold(
     .await?
     .ok_or_else(|| laravel::abort(409))?;
     if previous == hold {
-        return Ok(false);
+        return Ok(None);
     }
-    db::query!(
+    let uploader = db::query!(
         tx,
         "UPDATE doc_attachments SET legal_hold={hold},lock_version=lock_version+1,updated_at=now()
-        WHERE company_id={company} AND id={id} AND lock_version={version}"
+        WHERE company_id={company} AND id={id} AND lock_version={version} RETURNING uploaded_by"
     )
-    .update()
-    .await?;
-    Ok(true)
+    .scalar::<u64>()
+    .await?
+    .ok_or_else(|| laravel::abort(409))?;
+    Ok(Some(uploader))
 }
 
 #[cfg(test)]

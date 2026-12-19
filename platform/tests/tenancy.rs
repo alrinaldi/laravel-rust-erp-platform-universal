@@ -848,6 +848,13 @@ async fn m1_demo_verified_delegator_can_only_grant_permitted_roles(app: Applicat
     app.command(&format!("organization:access {other} A {email} grant --role archivist"))
         .await
         .assert_successful();
+    app.get("/workspace/notifications")
+        .header("host", &other_host)
+        .with_cookies_from(&selected_beta)
+        .await
+        .assert_inertia()
+        .has_count("messages", 0)
+        .equals("preferences.enabled", true);
     app.get(format!("/workspace/documents/download?id={attachment}"))
         .header("host", &other_host)
         .with_cookies_from(&selected_beta)
@@ -1597,6 +1604,84 @@ async fn document_journey(
         .await?,
         Some(1)
     );
+    Box::pin(notification_journey(app, slug, company, chosen, &id)).await?;
+    let path = db::query!(conn, "SELECT storage_key FROM doc_attachments")
+        .scalar::<String>()
+        .await?
+        .expect("stored key");
+    assert!(path.contains(&format!("/companies/{company}/attachments/")));
+    laravel::storage::disk("local")?.put(&path, "corrupt").await?;
+    app.get(&url)
+        .header("host", &host)
+        .with_cookies_from(chosen)
+        .await
+        .assert_status(500);
+    app.command(&format!("organization:access {slug} A {email} revoke --role archivist"))
+        .await
+        .assert_successful();
+    app.get(&url)
+        .header("host", &host)
+        .with_cookies_from(chosen)
+        .await
+        .assert_status(403);
+    app.get("/workspace/notifications")
+        .header("host", &host)
+        .with_cookies_from(chosen)
+        .await
+        .assert_status(403);
+    Ok(id)
+}
+
+async fn notification_journey(
+    app: &Application,
+    slug: &str,
+    company: &str,
+    chosen: &laravel::testing::TestResponse,
+    id: &str,
+) -> laravel::Result<()> {
+    let host = format!("{slug}.localhost");
+    let conn = db::connection(&format!("tenant_{slug}"))?;
+    let inbox = || {
+        app.get("/workspace/notifications")
+            .header("host", &host)
+            .with_cookies_from(chosen)
+    };
+    let response = inbox().await;
+    let page = response.assert_inertia();
+    page.has_count("messages", 1)
+        .equals("messages.0.locale", "en")
+        .equals("messages.0.resource_id", id)
+        .equals("messages.0.read", false);
+    let message = page.page().props["messages"][0]["id"].as_str().expect("message id");
+    let read = |company: &str, id: &str| {
+        app.post("/workspace/notifications/read")
+            .header("host", &host)
+            .with_cookies_from(chosen)
+            .form([("company", company), ("id", id)])
+    };
+    read(id, message).await.assert_status(403);
+    read(company, id).await.assert_status(404);
+    for _ in 0..2 {
+        read(company, message)
+            .await
+            .assert_redirect_to("/workspace/notifications");
+    }
+    let change = |enabled: &str, locale: &str, version: &str| {
+        app.post("/workspace/notifications/preferences")
+            .header("host", &host)
+            .with_cookies_from(chosen)
+            .form([
+                ("company", company),
+                ("enabled", enabled),
+                ("locale", locale),
+                ("lock_version", version),
+            ])
+    };
+    change("off", "xx", "0").await.assert_status(422);
+    change("off", "inherit", "0")
+        .await
+        .assert_redirect_to("/workspace/notifications");
+    change("on", "en", "0").await.assert_status(409);
     app.command(&format!("documents:hold {slug} A {id} enable 0"))
         .await
         .assert_successful();
@@ -1628,27 +1713,121 @@ async fn document_journey(
         .await
         .expect_err("active hold blocks deletion");
     assert!(retained.to_string().contains("documents.retained"));
+    change("on", "id", "1")
+        .await
+        .assert_redirect_to("/workspace/notifications");
     app.command(&format!("documents:hold {slug} A {id} disable 1"))
         .await
         .assert_successful();
-    let path = db::query!(conn, "SELECT storage_key FROM doc_attachments")
-        .scalar::<String>()
-        .await?
-        .expect("stored key");
-    assert!(path.contains(&format!("/companies/{company}/attachments/")));
-    laravel::storage::disk("local")?.put(&path, "corrupt").await?;
-    app.get(&url)
-        .header("host", &host)
-        .with_cookies_from(chosen)
+
+    inbox()
         .await
-        .assert_status(500);
-    app.command(&format!("organization:access {slug} A {email} revoke --role archivist"))
-        .await
-        .assert_successful();
-    app.get(&url)
-        .header("host", &host)
-        .with_cookies_from(chosen)
-        .await
-        .assert_status(403);
-    Ok(id)
+        .assert_inertia()
+        .has_count("messages", 2)
+        .equals("messages.0.message", "Penahanan dokumen telah dicabut.")
+        .equals("messages.1.read", true)
+        .equals("messages.1.locale", "en")
+        .equals("preferences.lock_version", 2);
+    assert_eq!(
+        db::query!(
+            conn,
+            "SELECT count(*) FROM ntf_deliveries WHERE status='suppressed' AND template='document.held'"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(1)
+    );
+    assert_eq!(
+        db::query!(
+            conn,
+            "SELECT count(*) FROM int_outbox_events WHERE event_type='ntf.preference.changed'"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(2)
+    );
+    assert_eq!(
+        db::query!(
+            conn,
+            "SELECT count(*) FROM audit_events WHERE event_type='ntf.preference.changed'"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(2)
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn notification_delivery_is_atomic_scoped_and_concurrent(app: Application) -> laravel::Result<()> {
+    use erp_notification::contracts::{Inbox, Notice, Notifier, Preferences};
+    use erp_organization::contracts as org;
+    use uuid::Uuid;
+    let slug = unique_slug();
+    provision(&app, &slug).await;
+    let record = find_by_slug(&slug.parse().expect("slug")).await?.expect("tenant");
+    let result = with_tenant(&record, async {
+        org::create_company("A", "Alpha", "UTC", "USD").await?;
+        org::create_company("B", "Beta", "UTC", "USD").await?;
+        let inbox = Inbox {
+            company: org::company_id("A").await?,
+            user: 42,
+        };
+        let event = Uuid::now_v7();
+        let resource = Uuid::now_v7();
+        let rollback = db::transaction(async |tx| {
+            Notifier::deliver(tx, inbox, event, resource, Notice::Held, "en").await?;
+            Err::<(), _>(laravel::abort(409))
+        })
+        .await;
+        assert!(rollback.is_err());
+        assert!(inbox.list(None).await?.is_empty());
+        let deliver = async || {
+            db::transaction(async |tx| Notifier::deliver(tx, inbox, event, resource, Notice::Held, "en").await).await
+        };
+        let (a, b) = tokio::join!(Box::pin(deliver()), Box::pin(deliver()));
+        let id = a?;
+        assert_eq!(id, b?);
+        assert_eq!(inbox.list(None).await?.len(), 1);
+        assert!(inbox.list(Some(id)).await?.is_empty());
+        assert!(
+            db::transaction(async |tx| { Notifier::deliver(tx, inbox, event, resource, Notice::Released, "en").await })
+                .await
+                .is_err()
+        );
+        for other in [
+            Inbox { user: 43, ..inbox },
+            Inbox {
+                company: org::company_id("B").await?,
+                ..inbox
+            },
+        ] {
+            assert!(other.list(None).await?.is_empty());
+            assert!(db::transaction(async |tx| other.mark_read(tx, id).await).await.is_err());
+        }
+        let muted = db::transaction(async |tx| {
+            inbox
+                .change(
+                    tx,
+                    &Preferences {
+                        enabled: false,
+                        locale: None,
+                        lock_version: 0,
+                    },
+                )
+                .await?;
+            Notifier::deliver(tx, inbox, Uuid::now_v7(), resource, Notice::Uploaded, "id").await
+        })
+        .await?;
+        assert!(
+            db::transaction(async |tx| inbox.mark_read(tx, muted).await)
+                .await
+                .is_err()
+        );
+        assert_eq!(inbox.list(None).await?.len(), 1);
+        Ok::<(), laravel::Error>(())
+    })
+    .await?;
+    drop_tenant_database(&slug).await;
+    result
 }

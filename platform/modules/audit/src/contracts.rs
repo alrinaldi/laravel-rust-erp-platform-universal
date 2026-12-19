@@ -19,6 +19,7 @@ pub const CATALOGUE: &[&str] = &[
     "num.series.created",
     "num.number.assigned",
     "doc.attachment.hold_changed",
+    "ntf.preference.changed",
     "doc.attachment.created",
     "doc.attachment.downloaded",
     "cfg.setting.changed",
@@ -26,6 +27,11 @@ pub const CATALOGUE: &[&str] = &[
 ];
 
 pub enum Event<'a> {
+    NotificationPreference {
+        user: u64,
+        before: serde_json::Value,
+        after: serde_json::Value,
+    },
     Hold {
         id: Uuid,
         active: bool,
@@ -90,6 +96,14 @@ pub async fn write(tx: &mut Transaction<'_>, company: Uuid, event: Event<'_>) ->
         after: None,
     };
     match event {
+        Event::NotificationPreference { user, before, after } => {
+            row.event = "ntf.preference.changed";
+            row.subject = "notification_preference";
+            row.actor = Some(user);
+            row.id = Some(user.to_string());
+            row.before = Some(before);
+            row.after = Some(after);
+        }
         Event::Hold { id, active } => {
             row.event = "doc.attachment.hold_changed";
             row.subject = "attachment";

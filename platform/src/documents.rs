@@ -29,7 +29,7 @@ impl Access {
         self.actor.user
     }
 
-    async fn recheck(&self) -> laravel::Result<()> {
+    pub(crate) async fn recheck(&self) -> laravel::Result<()> {
         erp_organization::contracts::lock_company(self.company).await?;
         Self::authorize(self.company, self.actor).await?;
         Ok(())
@@ -59,13 +59,22 @@ impl Access {
                 },
             )
             .await?;
-            erp_integration::contracts::append(
+            let event = erp_integration::contracts::append(
                 tx,
                 company,
                 erp_platform_audit::contracts::correlation(),
                 "doc.attachment.created",
                 1,
                 serde_json::json!({"attachment_id":id}),
+            )
+            .await?;
+            notify(
+                tx,
+                company,
+                actor,
+                event,
+                id,
+                erp_notification::contracts::Notice::Uploaded,
             )
             .await?;
             attempted = true;
@@ -107,4 +116,25 @@ impl Access {
         .await?;
         Ok((meta.filename, bytes.to_vec()))
     }
+}
+
+pub(crate) async fn notify(
+    tx: &mut db::Transaction<'_>,
+    company: Uuid,
+    user: u64,
+    event: Uuid,
+    id: Uuid,
+    notice: erp_notification::contracts::Notice,
+) -> laravel::Result<()> {
+    use erp_notification::contracts::{Inbox, Notifier};
+    let org = erp_organization::contracts::companies(&[company])
+        .await?
+        .pop()
+        .ok_or_else(|| laravel::abort(404))?;
+    let locale = match org.locale {
+        Some(l) => l,
+        None => erp_configuration::contracts::tenant().await?.locale,
+    };
+    Notifier::deliver(tx, Inbox { company, user }, event, id, notice, &locale).await?;
+    Ok(())
 }

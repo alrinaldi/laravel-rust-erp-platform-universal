@@ -7,6 +7,7 @@ const entry = (
     JSON.parse(readFileSync('public/build/manifest.json', 'utf8')) as Record<string, { file: string; css: string[] }>
 )['resources/js/app.tsx'];
 const fixture: WorkspaceProps = {
+    can_manage_documents: true,
     name: 'Nusantara Group',
     account: 'Ayu Pratama',
     selector: 'https://example.test/auth/tenants',
@@ -71,11 +72,26 @@ async function serve(page: Page, initial: string | null = 'a') {
             current = body.company;
         }
         const login = url.pathname === '/auth/login';
+        const notifications = url.pathname === '/workspace/notifications';
         const data = {
-            component: login ? 'auth/Login' : 'auth/Workspace',
+            component: login ? 'auth/Login' : notifications ? 'auth/Notifications' : 'auth/Workspace',
             props: {
                 errors: {},
                 ...fixture,
+                ...(notifications && {
+                    company: current,
+                    messages: [
+                        {
+                            id: 'one',
+                            resource_id: '019abcde-0000-7000-8000-000000000001',
+                            locale: 'id',
+                            read: false,
+                            created_at: '2026-12-18T00:00:00Z',
+                            message: 'Dokumen berhasil diunggah.',
+                        },
+                    ],
+                    preferences: { enabled: true, locale: null, lock_version: 0 },
+                }),
                 current,
                 navigation: current ? fixture.navigation : ['overview'],
                 view: url.searchParams.get('view') ?? 'overview',
@@ -197,4 +213,15 @@ test('submits the selected company and saved version with the new defaults', asy
         timezone: 'Asia/Tokyo',
         currency: 'JPY',
     });
+});
+
+test('document inbox on mobile', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await serve(page);
+    await page.goto('https://example.test/workspace/home');
+    await page.getByRole('link', { name: 'Notifikasi dokumen' }).press('Enter');
+    await expect(page.getByText('Dokumen berhasil diunggah.')).toBeVisible();
+    await page.getByLabel('Notifikasi baru').selectOption('off');
+    await expect(page.getByRole('button', { name: 'Tandai dibaca' })).toBeEnabled();
+    await scan(page);
 });

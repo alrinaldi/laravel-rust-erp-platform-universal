@@ -31,6 +31,7 @@ pub async fn show(auth: Auth<User>, session: Session, request: Request) -> larav
         current,
         mut units,
         can_configure,
+        can_manage_documents,
         delegation,
         assignments,
     } = iam::directory(actor(&workspace), session.get::<Uuid>("selected_company")).await?;
@@ -117,7 +118,7 @@ pub async fn show(auth: Auth<User>, session: Session, request: Request) -> larav
     let units = units.into_iter().skip((page - 1) * size).take(size).collect::<Vec<_>>();
     Ok(inertia::render(
         "auth/Workspace",
-        props! {name,selector,account,navigation,view,locale,business_date,settings,companies,current,units,delegation,assignments,q,sort,page,pages,total},
+        props! {can_manage_documents,name,selector,account,navigation,view,locale,business_date,settings,companies,current,units,delegation,assignments,q,sort,page,pages,total},
     )
     .encrypt_history(true))
 }

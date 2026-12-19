@@ -18,6 +18,7 @@ export type Unit = {
     lock_version: number;
 };
 export type WorkspaceProps = {
+    can_manage_documents: boolean;
     name: string;
     selector: string;
     account: string;

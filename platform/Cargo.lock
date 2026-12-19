@@ -1449,6 +1449,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-notification"
+version = "0.1.0"
+dependencies = [
+ "laravel-rust",
+ "serde",
+ "uuid",
+]
+
+[[package]]
 name = "erp-numbering"
 version = "0.1.0"
 dependencies = [
@@ -1484,6 +1493,7 @@ dependencies = [
  "erp-kernel",
  "erp-localization",
  "erp-masterdata",
+ "erp-notification",
  "erp-numbering",
  "erp-organization",
  "erp-platform-audit",

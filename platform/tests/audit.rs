@@ -28,6 +28,7 @@ fn catalogue_v1_is_unique_and_covers_security_events() {
         "org.company.created",
         "cfg.setting.changed",
         "md.partner.created",
+        "ntf.preference.changed",
         "doc.attachment.created",
         "doc.attachment.downloaded",
         "doc.attachment.hold_changed",

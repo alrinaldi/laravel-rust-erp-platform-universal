@@ -9,7 +9,10 @@ pub fn routes(route: &mut Router) {
         .middleware(erp_identity::contracts::bound_host)
         .middleware(erp_tenancy::contracts::identify_tenant)
         .group(|route| {
-            use crate::http::handlers::documents;
+            use crate::http::handlers::{documents, notifications};
+            route.get("/notifications", notifications::index);
+            route.post("/notifications/preferences", notifications::preferences);
+            route.post("/notifications/read", notifications::read);
             route.get("/documents", documents::index);
             route.get("/documents/download", documents::download);
             route
