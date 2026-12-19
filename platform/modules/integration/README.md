@@ -39,3 +39,7 @@ One event per successful company partner registration. Each role has its own pay
 - `num.number.assigned` carries `series_id`, `document_id`, `number` and `mode`. In fast mode the event confirms a committed reservation. Consumers must await a separate posting event before treating the document as posted.
 
 Both events use the company and tenant from the envelope. Replaying a successful command emits no additional event.
+
+## Documents v1
+
+The payload of `doc.attachment.created` contains the attachment UUID in `attachment_id`. The payload of `doc.attachment.hold_changed` also includes `legal_hold` and the new `lock_version`. Resolve private metadata under company authorization. Download access is audited locally.

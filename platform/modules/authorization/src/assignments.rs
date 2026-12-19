@@ -189,7 +189,7 @@ async fn persist(
     grant: bool,
 ) -> laravel::Result<()> {
     db::transaction(async |tx| {
-        if role == Role::Configurator && site.is_some() {
+        if matches!(role, Role::Configurator | Role::Archivist) && site.is_some() {
             return Err(laravel::abort(422));
         }
         // Serialize assignment changes before re-reading the assigner's rights.

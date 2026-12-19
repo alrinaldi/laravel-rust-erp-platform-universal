@@ -12,6 +12,7 @@ pub mod seeders;
 pub mod testing;
 
 pub use app::{configure, create};
+mod documents;
 mod items;
 pub mod numbering;
 mod partners;

@@ -7,13 +7,14 @@ Run `cargo run -- tenants:migrate` from `platform/` during a coordinated deploym
 | reader | Browse the scoped directory | `organization.units.read` |
 | delegator | Browse and delegate | Reader permissions plus `iam.roles.assign` |
 | manager | Browse, delegate and review assignments | Delegator permissions plus `iam.roles.read` |
+| archivist | Manage company attachments | Reader permissions plus `doc.attachments.manage` |
 | configurator | Edit company defaults | Reader permissions plus `cfg.settings.change` |
 
 A company assignment covers all its sites. A site assignment covers only that site and its descendant units up to the next site boundary. Multiple assignments combine within the relevant scope. No role means no directory data. Membership, identity administrator status and platform operator status confer no business roles.
 
 ## Bootstrap and recovery
 
-A trusted operator can use the existing CLI. The recipient must be an active tenant member for grants. Enroll MFA before granting delegator, manager or configurator. Configurator is restricted to company scope. Delegating it requires both role assignment and settings permissions for the company. Verify the recipient's identity independently before elevation.
+A trusted operator can use the existing CLI. The recipient must be an active tenant member for grants. Enroll MFA before granting delegator, manager, configurator or archivist. Configurator and archivist are restricted to company scope. Delegation requires role assignment and all the permissions of the granted role at company scope for these two roles. Verify the recipient's identity independently before elevation.
 
 ```sh
 cargo run -- organization:access demo AC owner@example.com grant --role manager

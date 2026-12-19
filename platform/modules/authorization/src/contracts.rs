@@ -8,12 +8,14 @@ pub enum Permission {
     AssignRoles,
     ReviewRoles,
     ChangeSettings,
+    ManageDocuments,
 }
 impl Permission {
     pub const fn code(self) -> &'static str {
         match self {
             Self::ReadDirectory => "organization.units.read",
             Self::AssignRoles => "iam.roles.assign",
+            Self::ManageDocuments => "doc.attachments.manage",
             Self::ChangeSettings => "cfg.settings.change",
             Self::ReviewRoles => "iam.roles.read",
         }
@@ -25,12 +27,14 @@ enum Duty {
     Delegate,
     Review,
     Configure,
+    Archive,
 }
 impl Duty {
     fn permissions(&self) -> &'static [Permission] {
         match self {
             Self::Browse => &[Permission::ReadDirectory],
             Self::Delegate => &[Permission::AssignRoles],
+            Self::Archive => &[Permission::ManageDocuments],
             Self::Configure => &[Permission::ChangeSettings],
             Self::Review => &[Permission::ReviewRoles],
         }
@@ -43,9 +47,16 @@ pub enum Role {
     Delegator,
     Manager,
     Configurator,
+    Archivist,
 }
 impl Role {
-    pub const ALL: [Self; 4] = [Self::Reader, Self::Delegator, Self::Manager, Self::Configurator];
+    pub const ALL: [Self; 5] = [
+        Self::Reader,
+        Self::Delegator,
+        Self::Manager,
+        Self::Configurator,
+        Self::Archivist,
+    ];
     pub fn parse(code: &str) -> laravel::Result<Self> {
         Self::ALL
             .into_iter()
@@ -58,12 +69,14 @@ impl Role {
             Self::Delegator => "delegator",
             Self::Manager => "manager",
             Self::Configurator => "configurator",
+            Self::Archivist => "archivist",
         }
     }
     fn duties(self) -> &'static [Duty] {
         match self {
             Self::Reader => &[Duty::Browse],
             Self::Delegator => &[Duty::Browse, Duty::Delegate],
+            Self::Archivist => &[Duty::Browse, Duty::Archive],
             Self::Configurator => &[Duty::Browse, Duty::Configure],
             Self::Manager => &[Duty::Browse, Duty::Delegate, Duty::Review],
         }
@@ -98,7 +111,7 @@ impl Policy {
             })
     }
     pub fn can_delegate(&self, role: Role, scope: Scope) -> bool {
-        (role != Role::Configurator || scope.site.is_none())
+        (!matches!(role, Role::Configurator | Role::Archivist) || scope.site.is_none())
             && self.can(Permission::AssignRoles, scope)
             && role.permissions().all(|p| self.can(p, scope))
     }

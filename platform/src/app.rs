@@ -20,6 +20,7 @@ pub fn configure() -> ApplicationBuilder {
             providers.add(erp_authorization::AuthorizationServiceProvider);
             providers.add(erp_currency::CurrencyServiceProvider);
             providers.add(erp_integration::IntegrationServiceProvider);
+            providers.add(erp_documents::DocumentsServiceProvider);
             providers.add(erp_numbering::NumberingServiceProvider);
             providers.add(erp_masterdata::MasterDataServiceProvider);
             providers.add(erp_localization::LocalizationServiceProvider);
@@ -59,6 +60,7 @@ fn tenant_migrations() -> Vec<laravel::db::Migrations> {
         erp_localization::tenant_migrations(),
         erp_masterdata::tenant_migrations(),
         erp_numbering::tenant_migrations(),
+        erp_documents::tenant_migrations(),
         erp_integration::tenant_migrations(),
         erp_organization::tenant_migrations(),
         erp_configuration::tenant_migrations(),

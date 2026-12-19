@@ -36,6 +36,11 @@ fn declaration(method: &str, path: &str, handler: &str) -> Option<Access> {
         | ("POST", "/workspace/logout", "erp_identity::workspace::destroy") => Session,
         ("POST", "/auth/policy", "erp_identity::http::policy") => TenantAdmin,
         ("GET HEAD", "/workspace/home", "app::http::handlers::workspace::show") => Workspace,
+        ("GET HEAD", "/workspace/documents", "app::http::handlers::documents::index")
+        | ("GET HEAD", "/workspace/documents/download", "app::http::handlers::documents::download")
+        | ("POST", "/workspace/documents", "app::http::handlers::documents::store") => {
+            Permission(erp_authorization::contracts::Permission::ManageDocuments)
+        }
         ("POST", "/workspace/company", "app::http::handlers::workspace::select") => {
             Permission(erp_authorization::contracts::Permission::ReadDirectory)
         }

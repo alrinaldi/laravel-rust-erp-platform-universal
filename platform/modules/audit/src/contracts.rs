@@ -18,11 +18,23 @@ pub const CATALOGUE: &[&str] = &[
     "md.partner.created",
     "num.series.created",
     "num.number.assigned",
+    "doc.attachment.hold_changed",
+    "doc.attachment.created",
+    "doc.attachment.downloaded",
     "cfg.setting.changed",
     "security.access_denied",
 ];
 
 pub enum Event<'a> {
+    Hold {
+        id: Uuid,
+        active: bool,
+    },
+    Attachment {
+        id: Uuid,
+        actor: u64,
+        download: bool,
+    },
     Series {
         id: Uuid,
         prefix: &'a str,
@@ -78,6 +90,23 @@ pub async fn write(tx: &mut Transaction<'_>, company: Uuid, event: Event<'_>) ->
         after: None,
     };
     match event {
+        Event::Hold { id, active } => {
+            row.event = "doc.attachment.hold_changed";
+            row.subject = "attachment";
+            row.id = Some(id.to_string());
+            row.before = Some(json!({"legal_hold":!active}));
+            row.after = Some(json!({"legal_hold":active}));
+        }
+        Event::Attachment { id, actor, download } => {
+            row.actor = Some(actor);
+            row.event = if download {
+                "doc.attachment.downloaded"
+            } else {
+                "doc.attachment.created"
+            };
+            row.subject = "attachment";
+            row.id = Some(id.to_string());
+        }
         Event::Series { id, prefix, mode } => {
             row.event = "num.series.created";
             row.subject = "number_series";

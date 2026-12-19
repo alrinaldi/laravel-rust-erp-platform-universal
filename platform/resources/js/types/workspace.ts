@@ -1,6 +1,6 @@
 import type { Locale } from '../lib/i18n';
 export type View = 'overview' | 'organization' | 'access' | 'settings';
-export type Role = 'reader' | 'delegator' | 'manager' | 'configurator';
+export type Role = 'reader' | 'delegator' | 'manager' | 'configurator' | 'archivist';
 export type Company = {
     id: string;
     code: string;

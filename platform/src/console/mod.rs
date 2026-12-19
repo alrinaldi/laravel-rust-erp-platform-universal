@@ -6,6 +6,7 @@ use laravel::schedule::{self, Schedule};
 fn schedule(schedule: &mut Schedule) {
     schedule.command("inspire").hourly();
 }
+mod documents;
 mod masterdata;
 mod numbering;
 mod organization;

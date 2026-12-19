@@ -15,6 +15,9 @@ publish = false
 [workspace.dependencies]
 erp-configuration = { path = "modules/configuration" }
 erp-integration = { path = "modules/integration" }
+sha2 = "0.10.9"
+infer = "0.19.0"
+erp-documents = { path = "modules/documents" }
 erp-numbering = { path = "modules/numbering" }
 erp-masterdata = { path = "modules/masterdata" }
 erp-localization = { path = "modules/localization" }
@@ -71,6 +74,7 @@ workspace = true
 [dependencies]
 erp-configuration.workspace = true
 erp-integration.workspace = true
+erp-documents.workspace = true
 erp-numbering.workspace = true
 erp-masterdata.workspace = true
 erp-localization.workspace = true

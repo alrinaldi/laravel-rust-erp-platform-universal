@@ -5,6 +5,7 @@ const catalogue = {
     ...auth,
     account: ['Akun saya', 'My account'],
     settings: ['Pengaturan', 'Settings'],
+    archivist: ['Pengelola dokumen', 'Document manager'],
     configurator: ['Pengelola pengaturan', 'Settings administrator'],
     language: ['Bahasa perusahaan', 'Company language'],
     inherit: ['Ikuti tenant', 'Use tenant language'],

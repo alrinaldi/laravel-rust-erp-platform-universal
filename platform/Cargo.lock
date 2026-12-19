@@ -1380,6 +1380,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "erp-documents"
+version = "0.1.0"
+dependencies = [
+ "infer",
+ "laravel-rust",
+ "serde",
+ "sha2 0.10.9",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "erp-identity"
 version = "0.1.0"
 dependencies = [
@@ -1466,6 +1478,7 @@ dependencies = [
  "erp-authorization",
  "erp-configuration",
  "erp-currency",
+ "erp-documents",
  "erp-identity",
  "erp-integration",
  "erp-kernel",

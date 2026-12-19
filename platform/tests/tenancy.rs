@@ -555,7 +555,7 @@ async fn delegation_is_limited_to_the_assigners_permissions_and_site(app: Applic
 }
 
 /// SEC-15 through the real host-bound, MFA-verified workspace, including a forged role.
-#[laravel::test]
+#[laravel::test(app=document_app)]
 async fn m1_demo_verified_delegator_can_only_grant_permitted_roles(app: Application) -> laravel::Result<()> {
     use totp_rs::{Algorithm, Secret, TOTP};
     let actor = app::models::User::factory().create().await?;
@@ -768,6 +768,7 @@ async fn m1_demo_verified_delegator_can_only_grant_permitted_roles(app: Applicat
         .equals("view", "overview")
         .equals("settings", json!(null));
 
+    let attachment = Box::pin(document_journey(&app, &slug, email, &company, &chosen)).await?;
     // SEC-13. The same MFA session and company code in another tenant must
     // resolve to its own directory, settings and roles, even with Alpha's UUID.
     let other = unique_slug();
@@ -844,6 +845,14 @@ async fn m1_demo_verified_delegator_can_only_grant_permitted_roles(app: Applicat
         .equals("settings", json!(null))
         .has_count("units", 1)
         .equals("units.0.name", "Bandung");
+    app.command(&format!("organization:access {other} A {email} grant --role archivist"))
+        .await
+        .assert_successful();
+    app.get(format!("/workspace/documents/download?id={attachment}"))
+        .header("host", &other_host)
+        .with_cookies_from(&selected_beta)
+        .await
+        .assert_status(404);
     drop_tenant_database(&other).await;
     drop_tenant_database(&slug).await;
     Ok(())
@@ -1475,4 +1484,171 @@ async fn numbering_gapless_rolls_back_with_document_and_outbox(app: Application)
     let result = with_tenant(&tenant, verify_posting()).await?;
     drop_tenant_database(&slug).await;
     result
+}
+
+fn document_app() -> Application {
+    app::testing::configure()
+        .with_envs([(
+            "DOCUMENTS_CLAMD_SOCKET",
+            format!("/tmp/erp-{}.sock", uuid::Uuid::now_v7()),
+        )])
+        .create()
+}
+
+// SEC-24..27. Exercise multipart parsing, private disk and the ClamD wire protocol.
+async fn document_journey(
+    app: &Application,
+    slug: &str,
+    email: &str,
+    company: &str,
+    chosen: &laravel::testing::TestResponse,
+) -> laravel::Result<String> {
+    use laravel::http::client::Attachment;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let host = format!("{slug}.localhost");
+    let _disk = laravel::storage::fake("local")?;
+    let socket = laravel::config()
+        .section::<app::config::services::Documents>()
+        .clamd_socket
+        .clone()
+        .expect("scan socket configured");
+    let listener = tokio::net::UnixListener::bind(&socket)?;
+    let key = uuid::Uuid::now_v7().to_string();
+    let post = |file: Attachment| {
+        app.post("/workspace/documents")
+            .header("host", &host)
+            .header("accept", "application/json")
+            .with_cookies_from(chosen)
+            .attach("file", file)
+            .form([("company", company), ("key", key.as_str())])
+    };
+    let pdf = b"%PDF-1.7\n%%EOF";
+    let upload = || post(Attachment::from_data(pdf.to_vec(), "report.pdf"));
+    upload().await.assert_status(403);
+    app.command(&format!("organization:access {slug} A {email} grant --role archivist"))
+        .await
+        .assert_successful();
+    post(Attachment::from_data(b"<svg/>".to_vec(), "evil.pdf"))
+        .await
+        .assert_status(422);
+    post(Attachment::fake("large.pdf", 5300)).await.assert_status(422);
+    let scan = async |reply: &[u8]| {
+        let (mut conn, _) = listener.accept().await.expect("scanner connection");
+        let mut header = [0; 10];
+        conn.read_exact(&mut header).await.expect("INSTREAM header");
+        assert_eq!(&header, b"zINSTREAM\0");
+        assert_eq!(conn.read_u32().await.expect("chunk length") as usize, pdf.len());
+        let mut buf = vec![0; pdf.len()];
+        conn.read_exact(&mut buf).await.expect("chunk bytes");
+        assert_eq!(buf, pdf);
+        assert_eq!(conn.read_u32().await.expect("terminating chunk"), 0);
+        conn.write_all(reply).await.expect("scan result");
+    };
+    let submit = async |reply: &[u8]| {
+        let (response, ()) = tokio::join!(upload(), scan(reply));
+        response
+    };
+    let checked = async {
+        submit(b"stream: test FOUND\0").await.assert_status(422);
+        let response = submit(b"stream: OK\0").await;
+        response.assert_ok();
+        let id = response.json()["id"].as_str().expect("attachment UUID").to_owned();
+        submit(b"stream: OK\0").await.assert_json_path("id", &id);
+        let (conflict, ()) = tokio::join!(
+            post(Attachment::from_data(pdf.to_vec(), "renamed.pdf")),
+            scan(b"stream: OK\0")
+        );
+        conflict.assert_status(409);
+        id
+    };
+    let id = tokio::time::timeout(std::time::Duration::from_secs(15), checked)
+        .await
+        .expect("scan completed");
+    drop(listener);
+    std::fs::remove_file(socket)?;
+    upload().await.assert_status(503);
+    let url = format!("/workspace/documents/download?id={id}");
+    app.get("/workspace/documents")
+        .header("host", &host)
+        .with_cookies_from(chosen)
+        .await
+        .assert_ok()
+        .assert_json_count(1)
+        .assert_json_missing_path("0.storage_key");
+    let response = app.get(&url).header("host", &host).with_cookies_from(chosen).await;
+    response
+        .assert_ok()
+        .assert_header("x-content-type-options", "nosniff")
+        .assert_header("content-type", "application/octet-stream");
+    assert!(
+        response
+            .header("content-disposition")
+            .expect("download disposition")
+            .starts_with("attachment")
+    );
+    assert_eq!(response.bytes().as_ref(), pdf.as_slice());
+    let conn = db::connection(&format!("tenant_{slug}"))?;
+    assert_eq!(
+        db::query!(
+            conn,
+            "SELECT count(*) FROM int_outbox_events WHERE event_type='doc.attachment.created'"
+        )
+        .scalar::<i64>()
+        .await?,
+        Some(1)
+    );
+    app.command(&format!("documents:hold {slug} A {id} enable 0"))
+        .await
+        .assert_successful();
+    app.command(&format!("documents:hold {slug} A {id} disable 0"))
+        .await
+        .assert_failed();
+    app.command(&format!("organization:company {slug} OTHER Other"))
+        .await
+        .assert_successful();
+    app.command(&format!("documents:hold {slug} OTHER {id} disable 1"))
+        .await
+        .assert_failed();
+    let record = find_by_slug(&slug.parse().expect("test slug"))
+        .await?
+        .expect("tenant record");
+    with_tenant(&record, async {
+        let other = erp_organization::contracts::company_id("OTHER").await?;
+        assert!(
+            erp_documents::contracts::AttachmentStore::find(other, id.parse().expect("uuid"))
+                .await
+                .is_err()
+        );
+        assert!(erp_documents::contracts::list(other, None).await?.is_empty());
+        Ok::<(), laravel::Error>(())
+    })
+    .await??;
+    let retained = db::query!(conn, "DELETE FROM doc_attachments WHERE id={id}::text::uuid")
+        .statement()
+        .await
+        .expect_err("active hold blocks deletion");
+    assert!(retained.to_string().contains("documents.retained"));
+    app.command(&format!("documents:hold {slug} A {id} disable 1"))
+        .await
+        .assert_successful();
+    let path = db::query!(conn, "SELECT storage_key FROM doc_attachments")
+        .scalar::<String>()
+        .await?
+        .expect("stored key");
+    assert!(path.contains(&format!("/companies/{company}/attachments/")));
+    laravel::storage::disk("local")?.put(&path, "corrupt").await?;
+    app.get(&url)
+        .header("host", &host)
+        .with_cookies_from(chosen)
+        .await
+        .assert_status(500);
+    app.command(&format!("organization:access {slug} A {email} revoke --role archivist"))
+        .await
+        .assert_successful();
+    app.get(&url)
+        .header("host", &host)
+        .with_cookies_from(chosen)
+        .await
+        .assert_status(403);
+    Ok(id)
 }
