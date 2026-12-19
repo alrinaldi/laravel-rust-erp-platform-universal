@@ -28,6 +28,8 @@ fn catalogue_v1_is_unique_and_covers_security_events() {
         "org.company.created",
         "cfg.setting.changed",
         "md.partner.created",
+        "num.series.created",
+        "num.number.assigned",
         "security.access_denied",
     ] {
         assert!(tenant.contains(&name));

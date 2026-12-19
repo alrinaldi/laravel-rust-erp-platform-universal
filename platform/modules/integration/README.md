@@ -32,3 +32,10 @@ One event per successful company partner registration. Each role has its own pay
   "lock_version": 0
 }
 ```
+
+## Document numbering v1
+
+- `num.series.created` carries the series UUID in `series_id`, the immutable `prefix` and the configured `mode`.
+- `num.number.assigned` carries `series_id`, `document_id`, `number` and `mode`. In fast mode the event confirms a committed reservation. Consumers must await a separate posting event before treating the document as posted.
+
+Both events use the company and tenant from the envelope. Replaying a successful command emits no additional event.

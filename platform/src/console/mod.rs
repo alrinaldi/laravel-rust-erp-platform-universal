@@ -7,5 +7,6 @@ fn schedule(schedule: &mut Schedule) {
     schedule.command("inspire").hourly();
 }
 mod masterdata;
+mod numbering;
 mod organization;
 mod settings;

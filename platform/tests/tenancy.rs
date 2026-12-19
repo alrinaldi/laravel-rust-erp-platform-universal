@@ -1280,3 +1280,199 @@ async fn business_partners_are_scoped_replayable_and_atomic(app: Application) ->
     drop_tenant_database(&b).await;
     Ok(())
 }
+
+#[laravel::test]
+async fn numbering_scopes_retries_and_concurrent_reservations(app: Application) -> laravel::Result<()> {
+    use erp_numbering::contracts::Series;
+    use uuid::Uuid;
+    let (a, b) = (unique_slug(), unique_slug());
+    eprintln!("numbering test databases erp_t_{a} erp_t_{b}");
+    for slug in [&a, &b] {
+        provision(&app, slug).await;
+        app.command(&format!("organization:company {slug} AC Main"))
+            .await
+            .assert_successful();
+        app.command(&format!("numbering:series {slug} AC SO 2026-12 fast"))
+            .await
+            .assert_successful();
+    }
+    for command in [
+        "organization:company TEN BR Branch",
+        "organization:unit TEN AC JKT Jakarta site",
+        "organization:unit TEN AC WH Warehouse warehouse",
+        "numbering:series TEN AC SO 2026-12 fast",
+        "numbering:series TEN AC SO 2026-12 fast --site JKT",
+        "numbering:series TEN BR SO 2026-12 fast",
+        "numbering:series TEN AC PO 2026-12 fast",
+        "numbering:series TEN AC SO 2027-01 fast",
+    ] {
+        app.command(&command.replace("TEN", &a)).await.assert_successful();
+    }
+    for args in [
+        "AC SO 2026-12 gapless",
+        "BR SO 2026-12 fast --site JKT",
+        "AC SO 2026-12 fast --site WH",
+        "AC SO 2026-13 fast",
+        "AC SO 2026-01 unknown",
+        "AC bad 2026-01 fast",
+    ] {
+        app.command(&format!("numbering:series {a} {args}"))
+            .await
+            .assert_failed();
+    }
+    let doc = Uuid::now_v7();
+    for _ in 0..2 {
+        app.command(&format!("numbering:reserve {a} AC SO 2026-12 {doc}"))
+            .await
+            .assert_successful()
+            .assert_output_contains("SO/AC/202612/000001");
+    }
+    app.command(&format!("numbering:lookup {a} AC {doc}"))
+        .await
+        .assert_successful()
+        .assert_output_contains("SO/AC/202612/000001");
+    for (slug, company) in [(&a, "BR"), (&b, "AC")] {
+        app.command(&format!("numbering:lookup {slug} {company} {doc}"))
+            .await
+            .assert_failed();
+        app.command(&format!("numbering:reserve {slug} {company} SO 2026-12 {doc}"))
+            .await
+            .assert_successful()
+            .assert_output_contains(&format!("SO/{company}/202612/000001"));
+    }
+    for (kind, period, site, prefix) in [
+        ("PO", "2026-12", "", "PO/AC/202612"),
+        ("SO", "2027-01", "", "SO/AC/202701"),
+        ("SO", "2026-12", " --site JKT", "SO/AC/JKT/202612"),
+    ] {
+        let base = format!("numbering:reserve {a} AC {kind} {period}");
+        app.command(&format!("{base} {doc}{site}")).await.assert_failed();
+        app.command(&format!("{base} {}{site}", Uuid::now_v7()))
+            .await
+            .assert_successful()
+            .assert_output_contains(&format!("{prefix}/000001"));
+    }
+    let tenant = find_by_slug(&a.parse().unwrap()).await?.unwrap();
+    assert!(Series::resolve("AC", None, "SO", "2026-12").await.is_err());
+    let series = with_tenant(&tenant, Series::resolve("AC", None, "SO", "2026-12")).await??;
+    let other = find_by_slug(&b.parse().unwrap()).await?.unwrap();
+    assert!(
+        with_tenant(&other, Box::pin(app::numbering::reserve(&series, Uuid::now_v7())))
+            .await?
+            .is_err()
+    );
+    async fn check_reservations(series: Series) -> laravel::Result<()> {
+        db::transaction(async |_tx| {
+            assert!(
+                Box::pin(app::numbering::reserve(&series, Uuid::now_v7()))
+                    .await
+                    .is_err()
+            );
+            Ok(())
+        })
+        .await?;
+        let first = Uuid::now_v7();
+        let (left, right) = tokio::join!(
+            Box::pin(app::numbering::reserve(&series, first)),
+            Box::pin(app::numbering::reserve(&series, first))
+        );
+        let left = left?;
+        assert_eq!(left, right?);
+        assert_eq!(left.number, "SO/AC/202612/000002");
+        let (left, right) = tokio::join!(
+            Box::pin(app::numbering::reserve(&series, Uuid::now_v7())),
+            Box::pin(app::numbering::reserve(&series, Uuid::now_v7()))
+        );
+        let mut numbers = [left?.number, right?.number];
+        numbers.sort();
+        assert_eq!(numbers, ["SO/AC/202612/000003", "SO/AC/202612/000004"]);
+        for event in ["num.series.created", "num.number.assigned"] {
+            let count = if event == "num.series.created" { 5 } else { 8 };
+            assert_eq!(
+                db::query!("SELECT count(*) FROM audit_events WHERE event_type={event}")
+                    .scalar::<i64>()
+                    .await?,
+                Some(count)
+            );
+            assert_eq!(
+                db::query!("SELECT count(*) FROM int_outbox_events WHERE event_type={event}")
+                    .scalar::<i64>()
+                    .await?,
+                Some(count)
+            );
+        }
+        Ok::<(), laravel::Error>(())
+    }
+    with_tenant(&tenant, Box::pin(check_reservations(series))).await??;
+    drop_tenant_database(&a).await;
+    drop_tenant_database(&b).await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn numbering_gapless_rolls_back_with_document_and_outbox(app: Application) -> laravel::Result<()> {
+    use erp_numbering::contracts::{Series, lookup};
+    use uuid::Uuid;
+    let slug = unique_slug();
+    eprintln!("gapless test database erp_t_{slug}");
+    provision(&app, &slug).await;
+    app.command(&format!("organization:company {slug} AC Main"))
+        .await
+        .assert_successful();
+    app.command(&format!("numbering:series {slug} AC INV 2027-01 gapless"))
+        .await
+        .assert_successful();
+    let tenant = find_by_slug(&slug.parse().unwrap()).await?.unwrap();
+    async fn verify_posting() -> laravel::Result<()> {
+        let series = Series::resolve("AC", None, "INV", "2027-01").await?;
+        let failed = Uuid::now_v7();
+        assert!(app::numbering::reserve(&series, failed).await.is_err());
+        let rollback = db::transaction(async |tx| {
+            let n = app::numbering::gapless(tx, &series, failed).await?;
+            assert_eq!(n.number, "INV/AC/202701/000001");
+            Err::<(), _>(laravel::Error::msg("test.posting_failed"))
+        })
+        .await;
+        assert!(rollback.is_err());
+        assert!(lookup(series.company(), failed).await?.is_none());
+        let document = Uuid::now_v7();
+        for _ in 0..2 {
+            let n = db::transaction(async |tx| app::numbering::gapless(tx, &series, document).await).await?;
+            assert_eq!(n.number, "INV/AC/202701/000001");
+        }
+        db::query!("ALTER TABLE int_outbox_events ADD CONSTRAINT reject_number CHECK(event_type<>'num.number.assigned') NOT VALID").statement().await?;
+        assert!(
+            db::transaction(async |tx| app::numbering::gapless(tx, &series, failed).await)
+                .await
+                .is_err()
+        );
+        assert!(lookup(series.company(), failed).await?.is_none());
+        assert_eq!(
+            db::query!("SELECT last_value FROM num_series").scalar::<i64>().await?,
+            Some(1)
+        );
+        assert_eq!(
+            db::query!("SELECT count(*) FROM audit_events WHERE event_type='num.number.assigned'")
+                .scalar::<i64>()
+                .await?,
+            Some(1)
+        );
+        assert_eq!(
+            db::query!("SELECT count(*) FROM int_outbox_events WHERE event_type='num.number.assigned'")
+                .scalar::<i64>()
+                .await?,
+            Some(1)
+        );
+        assert!(db::query!("DELETE FROM num_assignments").statement().await.is_err());
+        assert!(
+            db::query!("UPDATE num_series SET mode='fast'")
+                .statement()
+                .await
+                .is_err()
+        );
+        Ok(())
+    }
+    let result = with_tenant(&tenant, verify_posting()).await?;
+    drop_tenant_database(&slug).await;
+    result
+}
